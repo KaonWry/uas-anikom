@@ -360,26 +360,13 @@ def draw_campfire(cylinder_model):
     firewood = rl.Color(102, 64, 39, 255)
     for angle in (-38.0, 38.0):
         rl.draw_model_ex(cylinder_model, v3(0.0, 0.17, 0.8),
-                         v3(0, 0, 1), 90.0 + angle,
+                         v3(0, 0, 1), 180.0 + angle,
                          v3(0.15, 0.95, 0.15), firewood)
     for i in range(12):
         angle = math.tau * i / 12
         x, z = math.cos(angle) * 0.66, 0.8 + math.sin(angle) * 0.66
         rl.draw_sphere_ex(v3(x, 0.12, z), 0.15, 4, 6,
                           rl.Color(112 + (i % 3) * 10, 116, 120, 255))
-
-
-def draw_campfire_flame(time_value):
-    flicker = 0.5 + 0.5 * math.sin(time_value * 13.0) * math.cos(time_value * 7.0)
-    base_y = 0.20
-    orange_top = 0.70 + 0.13 * flicker
-    yellow_top = 0.57 + 0.09 * flicker
-    rl.draw_cylinder_ex(v3(0.0, base_y, 0.8), v3(0.0, orange_top, 0.8),
-                        0.24, 0.012, 8, rl.Color(245, 76, 18, 245))
-    rl.draw_cylinder_ex(v3(0.0, base_y + 0.02, 0.8), v3(0.0, yellow_top, 0.8),
-                        0.15, 0.008, 8, rl.Color(255, 174, 38, 255))
-    rl.draw_cylinder_ex(v3(0.0, base_y + 0.03, 0.8), v3(0.0, 0.40 + 0.05 * flicker, 0.8),
-                        0.075, 0.004, 8, rl.Color(255, 239, 150, 255))
 
 
 def draw_scene_base():
@@ -522,7 +509,6 @@ def main():
             towel.draw()
             draw_campfire(cylinder_model)
             draw_particles(particles)
-            draw_campfire_flame(elapsed)
             fireflies.draw(elapsed)
 
             draw_night_sky()
@@ -537,9 +523,9 @@ def main():
                          32, 83, 16, WHITE)
             rl.draw_text(f"Fireflies: {len(fireflies.positions)}  |  mean speed {avg_boid_speed:.2f} m/s  |  {flock_ms:.2f} ms",
                          32, 107, 16, WHITE)
-            rl.draw_text(f"Wind {'ON' if wind_on else 'OFF'} | cloth coupling {'ON' if cloth_wind_on else 'OFF'} | smoke drift feeds cloth; fireflies avoid campfire (r={CAMPFIRE_AVOID_RADIUS:.1f} m)",
+            rl.draw_text(f"Angin {'ON' if wind_on else 'OFF'} | Cloth sim {'ON' if cloth_wind_on else 'OFF'} | angin tiup asap dan kain; kunang-kunang menghindari api (r={CAMPFIRE_AVOID_RADIUS:.1f} m)",
                          32, 131, 15, rl.Color(190, 205, 220, 255))
-            rl.draw_text("W wind  C cloth airflow  E emit  B sparks  G flock  SPACE pause  R reset",
+            rl.draw_text("W angin  C handuk  E api  B percikan api  G kunang-kunang  SPACE pause  R reset",
                          20, HEIGHT - 52, 15, rl.Color(225, 230, 238, 255))
             rl.draw_text("Arrow keys orbit/zoom  |  ESC quit", 20, HEIGHT - 30, 15,
                          rl.Color(225, 230, 238, 255))
