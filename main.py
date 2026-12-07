@@ -1,13 +1,16 @@
-"""
-Kontrol: W angin, SPACE pause, R reset,
-          LEFT/RIGHT orbit kamera, UP/DOWN zoom, ESC exit.
-"""
 import math
 import random
+import time
+
+import numpy as np
 import pyray as rl
 
-WIDTH, HEIGHT = 1280, 800
+WIDTH, HEIGHT = 1280, 720
 GROUND_Y = 0.0
+CAMPFIRE_XZ = (0.0, 0.8)
+CAMPFIRE_AVOID_RADIUS = 2.0
+CLOTH_COLUMNS, CLOTH_ROWS = 10, 12
+CONSTRAINT_ITERATIONS = 5
 WHITE = rl.RAYWHITE
 
 def v3(x, y, z):
@@ -43,8 +46,7 @@ def cross(a, b):
 
 # ---------- Cloth sim ----------
 class Towel:
-    """A rectangular towel represented by a grid of mass points and links."""
-    def __init__(self, columns=13, rows=15):
+    def __init__(self, columns=CLOTH_COLUMNS, rows=CLOTH_ROWS):
         self.columns, self.rows = columns, rows
         self.width, self.height = 1.25, 1.45
         self.point_mass = 1.0 / (columns * rows)
@@ -70,6 +72,8 @@ class Towel:
                         there = self.index(nr, nc)
                         rest = length(sub(self.positions[there], self.positions[here]))
                         self.links.append((here, there, rest))
+        self.link_indices = np.asarray([(a, b) for a, b, _ in self.links], dtype=np.int32)
+        self.link_rest_lengths = np.asarray([rest for _, _, rest in self.links], dtype=np.float64)
         self.triangles = []
         for row in range(rows - 1):
             for col in range(columns - 1):
@@ -116,7 +120,7 @@ class Towel:
             if i not in self.pinned and p[1] < 0.08:
                 self.positions[i] = (p[0], 0.08, p[2])
 
-        for _ in range(7):
+        for _ in range(CONSTRAINT_ITERATIONS):
             for ia, ib, rest in self.links:
                 a, b = self.positions[ia], self.positions[ib]
                 delta = sub(b, a)
@@ -152,8 +156,6 @@ class Towel:
                          else rl.Color(64, 116, 119, 255))
                 rl.draw_triangle_3d(v3(*a), v3(*b), v3(*c), color)
                 rl.draw_triangle_3d(v3(*b), v3(*d), v3(*c), color)
-                rl.draw_triangle_3d(v3(*c), v3(*b), v3(*a), color)
-                rl.draw_triangle_3d(v3(*c), v3(*d), v3(*b), color)
 
 
 # ---------- Particle dan smoke sim ----------
@@ -221,11 +223,8 @@ def draw_particles(particles):
             alpha = max(0, int(75 * (1.0 - t)))
             color = rl.Color(155, 160, 169, alpha)
             radius = p.size * (0.8 + 2.0 * t)
-        rl.draw_sphere(v3(*p.position), radius, color)
+        rl.draw_sphere_ex(v3(*p.position), radius, 4, 6, color)
 
-
-emit_fire.carry = 0.0
-emit_fire.smoke_carry = 0.0
 
 
 # ---------- Kunang-kunang boids ----------
@@ -240,7 +239,7 @@ class Fireflies:
             self.velocities.append((math.cos(angle) * 0.55, random.uniform(-0.15, 0.15),
                                     math.sin(angle) * 0.55))
 
-    def step(self, dt, wind):
+    def step(self, dt, wind, campfire_xz=CAMPFIRE_XZ):
         old_positions = self.positions[:]
         old_velocities = self.velocities[:]
         radius, separation_radius = 1.35, 0.48
@@ -268,6 +267,12 @@ class Fireflies:
                 acceleration = add(acceleration, mul(separation, 0.035))
 
             acceleration = add(acceleration, mul((wind[0], 0.0, wind[2]), 0.10))
+            # Keep a horizontal exclusion zone around the campfire, regardless of flight height.
+            away = (position[0] - campfire_xz[0], 0.0, position[2] - campfire_xz[1])
+            distance = length(away)
+            if 1e-6 < distance < CAMPFIRE_AVOID_RADIUS:
+                strength = 3.0 * (1.0 - distance / CAMPFIRE_AVOID_RADIUS)
+                acceleration = add(acceleration, mul(normalized(away), strength))
             for axis, bounds in ((0, (-5.0, 5.0)), (1, (0.45, 3.4)), (2, (-4.5, 4.5))):
                 if position[axis] < bounds[0] + 0.7:
                     direction = [0.0, 0.0, 0.0]
@@ -290,8 +295,9 @@ class Fireflies:
     def draw(self, time_value):
         for i, p in enumerate(self.positions):
             pulse = 0.5 + 0.5 * math.sin(time_value * 5.0 + i * 1.7)
-            rl.draw_sphere(v3(*p), 0.055 + pulse * 0.025, rl.Color(255, 231, 112, 255))
-            rl.draw_sphere(v3(*p), 0.10 + pulse * 0.035, rl.Color(255, 220, 90, 55))
+            rl.draw_sphere_ex(v3(*p), 0.055 + pulse * 0.025, 4, 6, rl.Color(255, 231, 112, 255))
+            rl.draw_sphere_ex(v3(*p), 0.10 + pulse * 0.035, 4, 6, rl.Color(255, 220, 90, 55))
+
 
 
 # ---------- Model 3D ----------
@@ -331,17 +337,17 @@ def draw_hanger():
                         0.055, 0.055, 10, wood)
 
 
-def draw_campfire():
+def draw_campfire(cylinder_model):
     firewood = rl.Color(102, 64, 39, 255)
     for angle in (-38.0, 38.0):
-        rl.draw_model_ex(draw_campfire.cylinder_model, v3(0.0, 0.17, 0.8),
+        rl.draw_model_ex(cylinder_model, v3(0.0, 0.17, 0.8),
                          v3(0, 0, 1), 90.0 + angle,
                          v3(0.15, 0.95, 0.15), firewood)
     for i in range(12):
         angle = math.tau * i / 12
         x, z = math.cos(angle) * 0.66, 0.8 + math.sin(angle) * 0.66
-        rl.draw_sphere(v3(x, 0.12, z), 0.15,
-                       rl.Color(112 + (i % 3) * 10, 116, 120, 255))
+        rl.draw_sphere_ex(v3(x, 0.12, z), 0.15, 4, 6,
+                          rl.Color(112 + (i % 3) * 10, 116, 120, 255))
 
 
 def draw_scene_base():
@@ -361,14 +367,14 @@ def draw_scene_base():
 
 
 def draw_night_sky():
-    rl.draw_sphere(v3(5.0, 8.0, -6.0), 0.75, rl.Color(255, 235, 185, 255))
+    rl.draw_sphere_ex(v3(5.0, 8.0, -6.0), 0.75, 8, 12, rl.Color(255, 235, 185, 255))
     for i in range(24):
         angle = i * 2.399
         x = math.cos(angle) * (3.0 + (i % 5))
         y = 6.0 + (i % 4) * 0.75
         z = -7.0 - (i % 3)
-        rl.draw_sphere(v3(x, y, z), 0.035 + (i % 3) * 0.008,
-                       rl.Color(255, 248, 220, 255))
+        rl.draw_sphere_ex(v3(x, y, z), 0.035 + (i % 3) * 0.008, 3, 4,
+                          rl.Color(255, 248, 220, 255))
 
 
 def reset_simulations():
@@ -376,21 +382,48 @@ def reset_simulations():
     return Towel(), [], Fireflies(), emission_state
 
 
+def cloth_strain(towel):
+    """Regangan rata-rata dan maksimum pada constraint; NumPy dipakai untuk reduksi."""
+    positions = np.asarray(towel.positions, dtype=np.float64)
+    links = towel.link_indices
+    strain = (np.linalg.norm(positions[links[:, 0]] - positions[links[:, 1]], axis=1)
+              / towel.link_rest_lengths - 1.0)
+    return float(np.mean(np.abs(strain))), float(np.max(np.abs(strain)))
+
+
 def main():
-    rl.init_window(WIDTH, HEIGHT, "Campsite Diorama - Animation Studies")
+    rl.init_window(WIDTH, HEIGHT, "Campsite Diorama - Interactive Animation Studies")
     rl.set_target_fps(60)
     cube_model = rl.load_model_from_mesh(rl.gen_mesh_cube(1.0, 1.0, 1.0))
-    draw_campfire.cylinder_model = rl.load_model_from_mesh(rl.gen_mesh_cylinder(1.0, 1.0, 10))
+    cylinder_model = rl.load_model_from_mesh(rl.gen_mesh_cylinder(1.0, 1.0, 10))
     towel, particles, fireflies, emission_state = reset_simulations()
-    wind_on, paused = True, False
+
+    wind_on, cloth_wind_on = True, True
+    emission_on, flock_on, paused = True, True, False
     elapsed, camera_angle, camera_distance = 0.72, 17.0, 7.0
     camera_height = 5.2
+    cloth_ms = particle_ms = flock_ms = 0.0
 
     try:
         while not rl.window_should_close():
-            frame_dt = min(rl.get_frame_time(), 1.0 / 30.0)
+            # One capped frame dt is shared by all modules; cloth uses three substeps.
+            dt = min(rl.get_frame_time(), 1.0 / 30.0)
             if rl.is_key_pressed(rl.KEY_W):
                 wind_on = not wind_on
+            if rl.is_key_pressed(rl.KEY_C):
+                cloth_wind_on = not cloth_wind_on
+            if rl.is_key_pressed(rl.KEY_E):
+                emission_on = not emission_on
+            if rl.is_key_pressed(rl.KEY_G):
+                flock_on = not flock_on
+            if rl.is_key_pressed(rl.KEY_B):
+                for _ in range(35):
+                    particles.append(Particle(
+                        (random.uniform(-0.15, 0.15), 0.35, 0.8 + random.uniform(-0.15, 0.15)),
+                        (random.uniform(-1.8, 1.8), random.uniform(1.4, 3.0),
+                         random.uniform(-1.8, 1.8)), random.uniform(0.8, 1.5),
+                        random.uniform(0.06, 0.12), "fire"))
+
             if rl.is_key_pressed(rl.KEY_SPACE):
                 paused = not paused
             if rl.is_key_pressed(rl.KEY_R):
@@ -412,18 +445,37 @@ def main():
                 v3(0.0, 1.0, 0.0), v3(0.0, 1.0, 0.0), 45.0,
                 rl.CAMERA_PERSPECTIVE)
 
-            if not paused and frame_dt > 0.0:
-                elapsed += frame_dt
-                wind = ((0.9 + 0.7 * math.sin(elapsed * 0.8), 0.0,
-                         1.0 + 1.2 * math.sin(elapsed * 1.15)) if wind_on
-                        else (0.0, 0.0, 0.0))
-                substeps = 3
-                dt = frame_dt / substeps
-                for _ in range(substeps):
-                    towel.step(dt, wind)
-                emit_fire(particles, frame_dt, emission_state)
-                update_particles(particles, frame_dt, wind)
-                fireflies.step(frame_dt, wind)
+            wind = (0.9 + 0.7 * math.sin(elapsed * 0.8), 0.0,
+                    1.0 + 1.2 * math.sin(elapsed * 1.15)) if wind_on else (0.0, 0.0, 0.0)
+            if not paused and dt > 0.0:
+                elapsed += dt
+
+                wind = (0.9 + 0.7 * math.sin(elapsed * 0.8), 0.0,
+                        1.0 + 1.2 * math.sin(elapsed * 1.15)) if wind_on else (0.0, 0.0, 0.0)
+
+                start = time.perf_counter()
+                if emission_on:
+                    emit_fire(particles, dt, emission_state)
+                update_particles(particles, dt, wind)
+                particle_ms = (time.perf_counter() - start) * 1000.0
+
+                # Particle drift feeds back into the cloth as local airflow (P17 -> P16).
+                smoke_velocities = np.asarray([p.velocity for p in particles if p.kind == "smoke"])
+                smoke_drift = np.mean(smoke_velocities, axis=0) if len(smoke_velocities) else np.zeros(3)
+                fabric_wind = (wind[0] + 0.35 * float(smoke_drift[0]), 0.0,
+                               wind[2] + 0.35 * float(smoke_drift[2])) if cloth_wind_on else (0.0, 0.0, 0.0)
+                start = time.perf_counter()
+                for _ in range(3):
+                    towel.step(dt / 3.0, fabric_wind)
+                cloth_ms = (time.perf_counter() - start) * 1000.0
+
+                start = time.perf_counter()
+                if flock_on:
+                    fireflies.step(dt, wind)
+                flock_ms = (time.perf_counter() - start) * 1000.0
+
+            avg_strain, max_strain = cloth_strain(towel)
+            avg_boid_speed = float(np.mean(np.linalg.norm(np.asarray(fireflies.velocities), axis=1)))
 
             rl.begin_drawing()
             rl.clear_background(rl.Color(13, 20, 39, 255))
@@ -436,27 +488,34 @@ def main():
             draw_tent(cube_model)
             draw_hanger()
             towel.draw()
-            draw_campfire()
+            draw_campfire(cylinder_model)
             draw_particles(particles)
             fireflies.draw(elapsed)
+
             draw_night_sky()
             rl.end_mode_3d()
 
-            rl.draw_rectangle(18, 16, 405, 128, rl.Color(8, 13, 27, 205))
-            rl.draw_text("CAMPSITE / PHYSICS DIORAMA", 32, 27, 23,
+            rl.draw_rectangle(18, 16, 780, 130, rl.Color(8, 13, 27, 220))
+            rl.draw_text("CAMPSITE / INTERACTIVE PHYSICS DIORAMA", 32, 27, 22,
                          rl.Color(255, 220, 165, 255))
-            rl.draw_text("Cloth: Verlet + distance constraints", 32, 62, 17, WHITE)
-            rl.draw_text(f"Fire / smoke particles: {len(particles)}", 32, 86, 17, WHITE)
-            rl.draw_text(f"Wind: {'ON' if wind_on else 'OFF'}   Fireflies: {len(fireflies.positions)}",
-                         32, 110, 17, WHITE)
-            rl.draw_text("W wind   SPACE pause   R reset   arrows orbit / zoom   ESC quit",
-                         24, HEIGHT - 32, 16, rl.Color(225, 230, 238, 255))
+            rl.draw_text(f"C Cloth: strain avg {avg_strain * 100:.1f}% / max {max_strain * 100:.1f}%  |  {cloth_ms:.2f} ms",
+                         32, 59, 16, WHITE)
+            rl.draw_text(f"D Particles: {len(particles)} alive  |  {particle_ms:.2f} ms  |  emission {'ON' if emission_on else 'OFF'}",
+                         32, 83, 16, WHITE)
+            rl.draw_text(f"D Fireflies: {len(fireflies.positions)}  |  mean speed {avg_boid_speed:.2f} m/s  |  {flock_ms:.2f} ms",
+                         32, 107, 16, WHITE)
+            rl.draw_text(f"Wind {'ON' if wind_on else 'OFF'} | cloth coupling {'ON' if cloth_wind_on else 'OFF'} | smoke drift feeds cloth; fireflies avoid campfire (r={CAMPFIRE_AVOID_RADIUS:.1f} m)",
+                         32, 131, 15, rl.Color(190, 205, 220, 255))
+            rl.draw_text("W wind  C cloth airflow  E emit  B sparks  G flock  SPACE pause  R reset",
+                         20, HEIGHT - 52, 15, rl.Color(225, 230, 238, 255))
+            rl.draw_text("Arrow keys orbit/zoom  |  ESC quit", 20, HEIGHT - 30, 15,
+                         rl.Color(225, 230, 238, 255))
             if paused:
                 rl.draw_text("PAUSED", WIDTH - 145, 28, 22, rl.Color(255, 220, 165, 255))
             rl.draw_fps(WIDTH - 90, HEIGHT - 34)
             rl.end_drawing()
     finally:
-        rl.unload_model(draw_campfire.cylinder_model)
+        rl.unload_model(cylinder_model)
         rl.unload_model(cube_model)
         rl.close_window()
 
