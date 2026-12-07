@@ -13,9 +13,9 @@ python main.py
 
 ## Modul dan interaksi
 
-- **A — Kain/tirai:** integrasi Verlet dan proyeksi constraint jarak. Pengukuran: regangan rata-rata/maksimum dan waktu update.
-- **B — Partikel api/asap:** emitter berbasis lifetime, gaya apung, hambatan udara, dan turbulensi. Pengukuran: jumlah partikel hidup dan waktu update.
-- **C — Kunang-kunang:** aturan cohesion, separation, alignment, batas dunia, dan penghindaran. Pengukuran: jumlah, kecepatan rata-rata, dan waktu update.
+- **Kain/tirai:** integrasi Verlet dan proyeksi constraint jarak. Pengukuran: regangan rata-rata/maksimum dan waktu update.
+- **Partikel api/asap:** emitter berbasis lifetime, gaya apung, hambatan udara, dan turbulensi. Pengukuran: jumlah partikel hidup dan waktu update.
+- **Kunang-kunang:** aturan cohesion, separation, alignment, batas dunia, dan penghindaran. Pengukuran: jumlah, kecepatan rata-rata, dan waktu update.
 - **Interaksi 1:** kecepatan asap dari sistem partikel menjadi tambahan aliran udara pada kain.
 - **Interaksi 2:** kunang-kunang menghindari zona berbahaya melingkar di sekitar api unggun.
 - Angin lingkungan menggerakkan partikel dan kawanan; `W` mengubah keadaan angin, sedangkan `C` menghubungkan/melepas angin pada kain.
