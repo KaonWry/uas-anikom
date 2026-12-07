@@ -212,18 +212,38 @@ def update_particles(particles, dt, wind):
     particles[:] = alive
 
 
+def draw_particle(p):
+    t = p.age / p.lifetime
+    if p.kind == "fire":
+        color = (rl.Color(255, int(190 - 105 * t), 35, 235)
+                 if t < 0.55 else rl.Color(225, 67, 30, int(220 * (1 - t))))
+        radius = p.size * (1.0 - 0.55 * t)
+    else:
+        alpha = max(0, int(60 * (1.0 - t)))
+        color = rl.Color(155, 160, 169, alpha)
+        radius = p.size * (0.8 + 2.0 * t)
+    rl.draw_sphere_ex(v3(*p.position), radius, 4, 6, color)
+
+
 def draw_particles(particles):
+    # Flush opaque geometry before changing depth state; pyray otherwise batches it.
+    rl.rl_draw_render_batch_active()
+    rl.rl_disable_depth_mask()
+    rl.begin_blend_mode(rl.BLEND_ALPHA)
+    try:
+        for p in particles:
+            if p.kind == "smoke":
+                draw_particle(p)
+    finally:
+        # Flush smoke while depth writes are still disabled, then restore both states.
+        rl.rl_draw_render_batch_active()
+        rl.end_blend_mode()
+        rl.rl_draw_render_batch_active()
+        rl.rl_enable_depth_mask()
+
     for p in particles:
-        t = p.age / p.lifetime
         if p.kind == "fire":
-            color = (rl.Color(255, int(190 - 105 * t), 35, 235)
-                     if t < 0.55 else rl.Color(225, 67, 30, int(220 * (1 - t))))
-            radius = p.size * (1.0 - 0.55 * t)
-        else:
-            alpha = max(0, int(75 * (1.0 - t)))
-            color = rl.Color(155, 160, 169, alpha)
-            radius = p.size * (0.8 + 2.0 * t)
-        rl.draw_sphere_ex(v3(*p.position), radius, 4, 6, color)
+            draw_particle(p)
 
 
 
@@ -321,7 +341,6 @@ def draw_tent(cube_model):
         for x in (-3.6, -1.0):
             rl.draw_cylinder_ex(v3(x, 0.04, z), v3(-2.3, 1.96, z),
                                 0.035, 0.035, 7, rl.Color(130, 91, 56, 255))
-        rl.draw_cube(v3(-2.3, 0.60, z), 0.78, 1.15, 0.035, dark_fabric)
     rl.draw_cube(v3(-2.3, 0.10, -1.65), 0.95, 0.16, 1.15,
                  rl.Color(78, 112, 112, 255))
 
@@ -348,6 +367,19 @@ def draw_campfire(cylinder_model):
         x, z = math.cos(angle) * 0.66, 0.8 + math.sin(angle) * 0.66
         rl.draw_sphere_ex(v3(x, 0.12, z), 0.15, 4, 6,
                           rl.Color(112 + (i % 3) * 10, 116, 120, 255))
+
+
+def draw_campfire_flame(time_value):
+    flicker = 0.5 + 0.5 * math.sin(time_value * 13.0) * math.cos(time_value * 7.0)
+    base_y = 0.20
+    orange_top = 0.70 + 0.13 * flicker
+    yellow_top = 0.57 + 0.09 * flicker
+    rl.draw_cylinder_ex(v3(0.0, base_y, 0.8), v3(0.0, orange_top, 0.8),
+                        0.24, 0.012, 8, rl.Color(245, 76, 18, 245))
+    rl.draw_cylinder_ex(v3(0.0, base_y + 0.02, 0.8), v3(0.0, yellow_top, 0.8),
+                        0.15, 0.008, 8, rl.Color(255, 174, 38, 255))
+    rl.draw_cylinder_ex(v3(0.0, base_y + 0.03, 0.8), v3(0.0, 0.40 + 0.05 * flicker, 0.8),
+                        0.075, 0.004, 8, rl.Color(255, 239, 150, 255))
 
 
 def draw_scene_base():
@@ -490,6 +522,7 @@ def main():
             towel.draw()
             draw_campfire(cylinder_model)
             draw_particles(particles)
+            draw_campfire_flame(elapsed)
             fireflies.draw(elapsed)
 
             draw_night_sky()
@@ -498,11 +531,11 @@ def main():
             rl.draw_rectangle(18, 16, 780, 130, rl.Color(8, 13, 27, 220))
             rl.draw_text("CAMPSITE / INTERACTIVE PHYSICS DIORAMA", 32, 27, 22,
                          rl.Color(255, 220, 165, 255))
-            rl.draw_text(f"C Cloth: strain avg {avg_strain * 100:.1f}% / max {max_strain * 100:.1f}%  |  {cloth_ms:.2f} ms",
+            rl.draw_text(f"Cloth: strain avg {avg_strain * 100:.1f}% / max {max_strain * 100:.1f}%  |  {cloth_ms:.2f} ms",
                          32, 59, 16, WHITE)
-            rl.draw_text(f"D Particles: {len(particles)} alive  |  {particle_ms:.2f} ms  |  emission {'ON' if emission_on else 'OFF'}",
+            rl.draw_text(f"Particles: {len(particles)} alive  |  {particle_ms:.2f} ms  |  emission {'ON' if emission_on else 'OFF'}",
                          32, 83, 16, WHITE)
-            rl.draw_text(f"D Fireflies: {len(fireflies.positions)}  |  mean speed {avg_boid_speed:.2f} m/s  |  {flock_ms:.2f} ms",
+            rl.draw_text(f"Fireflies: {len(fireflies.positions)}  |  mean speed {avg_boid_speed:.2f} m/s  |  {flock_ms:.2f} ms",
                          32, 107, 16, WHITE)
             rl.draw_text(f"Wind {'ON' if wind_on else 'OFF'} | cloth coupling {'ON' if cloth_wind_on else 'OFF'} | smoke drift feeds cloth; fireflies avoid campfire (r={CAMPFIRE_AVOID_RADIUS:.1f} m)",
                          32, 131, 15, rl.Color(190, 205, 220, 255))
