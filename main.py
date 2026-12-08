@@ -127,10 +127,6 @@ def main():
                 if rl.is_key_down(rl.KEY_UP): cam_ctrl.orbit_dist = max(4.5, cam_ctrl.orbit_dist - 0.08)
                 if rl.is_key_down(rl.KEY_DOWN): cam_ctrl.orbit_dist = min(13.0, cam_ctrl.orbit_dist + 0.08)
 
-            # Kontrol Kain
-            if rl.is_key_pressed(rl.KEY_P):
-                towel.toggle_corner_pin()
-
             # Kontrol Api/Angin & Boids
             if rl.is_key_pressed(rl.KEY_W):
                 fire_sys.wind_enabled = not fire_sys.wind_enabled
@@ -183,14 +179,13 @@ def main():
                          26, 128, 16, rl.LIGHTGRAY)
 
             if show_help:
-                rl.draw_rectangle(14, 176, 480, 185, rl.Color(8, 13, 27, 225))
+                rl.draw_rectangle(14, 176, 480, 150, rl.Color(8, 13, 27, 225))
                 draw_ui_text(font, "DAFTAR KONTROL INTERAKTIF:", 26, 186, 17, rl.GOLD)
                 draw_ui_text(font, "- [C] Ganti Kamera Spline / Orbit Manual (Panah+Zoom)", 26, 212, 15, rl.RAYWHITE)
                 draw_ui_text(font, "- [M] Mode Arc-Length / t Seragam  |  [E] Ease  |  [V] Jalur Spline", 26, 234, 15, rl.RAYWHITE)
-                draw_ui_text(font, "- [P] Lepas/Pasang Sudut Kain Handuk (Modul C)", 26, 256, 15, rl.RAYWHITE)
-                draw_ui_text(font, "- [W] Angin ON/OFF  |  [+/-] Intensitas Api & Angin (Modul D->C)", 26, 278, 15, rl.RAYWHITE)
-                draw_ui_text(font, "- [1/2/3] Toggle Cohesion / Separation / Alignment Boids", 26, 300, 15, rl.RAYWHITE)
-                draw_ui_text(font, "- [SPACE] Pause  |  [R] Reset Simulasi", 26, 322, 15, rl.RAYWHITE)
+                draw_ui_text(font, "- [W] Angin ON/OFF  |  [+/-] Intensitas Api & Angin (Modul D->C)", 26, 256, 15, rl.RAYWHITE)
+                draw_ui_text(font, "- [1/2/3] Toggle Cohesion / Separation / Alignment Boids", 26, 278, 15, rl.RAYWHITE)
+                draw_ui_text(font, "- [SPACE] Pause  |  [R] Reset Simulasi", 26, 300, 15, rl.RAYWHITE)
 
             if paused:
                 draw_ui_text(font, "PAUSED", WIDTH - 140, 22, 24, rl.GOLD)

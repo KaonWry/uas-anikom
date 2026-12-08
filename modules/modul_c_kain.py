@@ -70,12 +70,6 @@ class ClothTowel:
         self.corner_released = False
         self.last_ms = 0.0
 
-    def toggle_corner_pin(self):
-        """Kontrol interaktif: lepas atau pasang kembali pin sudut kanan atas."""
-        top_right = self.columns - 1
-        self.corner_released = not self.corner_released
-        self.pinned[top_right] = not self.corner_released
-
     def step(self, dt, wind_vec, camera_pos=None, camera_vel=None, substeps=3, iters=6):
         if dt <= 0.0:
             return
