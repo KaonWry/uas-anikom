@@ -37,7 +37,7 @@ def ease_parabola(t, t1=0.25, t2=0.75):
 class SplineCameraController:
     def __init__(self, waypoints=None, duration=16.0):
         if waypoints is None:
-            # Jalur kamera mengelilingi api unggun, melewati dekat kunang-kunang & jemuran
+            # Jalur kamera mengelilingi api unggun, melewati dekat kunang-kunang & kain jemuran
             waypoints = [
                 [ 0.0, 4.8,  7.5],
                 [ 5.5, 3.6,  4.2],
@@ -45,7 +45,7 @@ class SplineCameraController:
                 [ 0.0, 3.2, -5.2],   # Belakang tenda & api unggun
                 [-5.2, 2.8, -1.5],   # Samping tenda
                 [-4.8, 4.2,  4.8],
-                [ 0.0, 4.8,  7.5],   # Kembali ke titik awal (loop mulus)
+                [ 0.0, 4.8,  7.5],   # Titik awal
             ]
         self.waypoints = np.array(waypoints, dtype=float)
         self.Kp = tambah_titik_hantu(self.waypoints)
