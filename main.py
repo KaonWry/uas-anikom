@@ -62,43 +62,16 @@ class SceneAssets:
             (-7.0,  0.2, 1.00), ( 7.0, -1.0, 1.00),
         ]
         for x, z, sc in trees:
-            if self.models["pine_tree"] is not None:
-                rl.draw_model(self.models["pine_tree"], v3(x, 0.0, z), sc, rl.Color(210, 225, 245, 255))
-            else:
-                rl.draw_cylinder_ex(v3(x, 0.05, z), v3(x, 1.0 * sc, z), 0.13 * sc, 0.10 * sc, 8, rl.Color(104, 68, 43, 255))
-                for y, rad in ((0.95, 0.82), (1.55, 0.65), (2.05, 0.47)):
-                    rl.draw_cylinder_ex(v3(x, y * sc, z), v3(x, (y + 0.95) * sc, z), rad * sc, 0.0, 8, rl.Color(45, 102, 63, 255))
+            rl.draw_model(self.models["pine_tree"], v3(x, 0.0, z), sc, rl.Color(210, 225, 245, 255))
 
         # Tenda (-2.3, 0.0, -1.65)
-        if self.models["tent"] is not None:
-            rl.draw_model(self.models["tent"], v3(-2.3, 0.0, -1.65), 1.0, rl.Color(255, 232, 205, 255))
-        else:
-            fabric, dark = rl.Color(202, 153, 99, 255), rl.Color(116, 75, 53, 255)
-            for x, ang in ((-2.95, 53.0), (-1.65, -53.0)):
-                rl.draw_model_ex(self.cube_mesh, v3(x, 1.02, -1.65), v3(0, 0, 1), ang, v3(1.72, 0.10, 2.6), fabric)
-            rl.draw_cylinder_ex(v3(-2.3, 1.95, -2.95), v3(-2.3, 1.95, -0.35), 0.045, 0.045, 8, rl.Color(116, 77, 48, 255))
-            for z in (-2.95, -0.35):
-                rl.draw_cube(v3(-2.3, 0.60, z), 0.78, 1.15, 0.035, dark)
+        rl.draw_model(self.models["tent"], v3(-2.3, 0.0, -1.65), 1.0, rl.Color(255, 232, 205, 255))
 
         # Tiang jemuran (2.0, 0.0, -1.7)
-        if self.models["hanger"] is not None:
-            rl.draw_model(self.models["hanger"], v3(2.0, 0.0, -1.7), 1.0, rl.Color(255, 230, 200, 255))
-        else:
-            wood = rl.Color(120, 78, 47, 255)
-            for x in (1.23, 2.77):
-                rl.draw_cylinder_ex(v3(x, 0.04, -1.7), v3(x, 2.30, -1.7), 0.055, 0.055, 8, wood)
-            rl.draw_cylinder_ex(v3(1.18, 2.22, -1.7), v3(2.82, 2.22, -1.7), 0.055, 0.055, 10, wood)
+        rl.draw_model(self.models["hanger"], v3(2.0, 0.0, -1.7), 1.0, rl.Color(255, 230, 200, 255))
 
         # Api unggun (0.0, 0.0, 0.8)
-        if self.models["campfire"] is not None:
-            rl.draw_model(self.models["campfire"], v3(0.0, 0.0, 0.8), 1.0, rl.WHITE)
-        else:
-            for ang in (-38.0, 38.0):
-                rl.draw_model_ex(self.cyl_mesh, v3(0.0, 0.17, 0.8), v3(0, 0, 1), 90.0 + ang, v3(0.15, 0.95, 0.15), rl.Color(102, 64, 39, 255))
-            for i in range(12):
-                a = math.tau * i / 12
-                rl.draw_sphere(v3(math.cos(a) * 0.66, 0.12, 0.8 + math.sin(a) * 0.66), 0.15, rl.Color(115, 118, 122, 255))
-
+        rl.draw_model(self.models["campfire"], v3(0.0, 0.0, 0.8), 1.0, rl.WHITE)
 
 def main():
     rl.init_window(WIDTH, HEIGHT, "Cozy Night Camp")
