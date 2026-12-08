@@ -119,8 +119,6 @@ class FireSmokeSystem:
             )
             smoke.sort(key=lambda p: float(np.sum((p["pos"] - camera) ** 2)), reverse=True)
 
-        # Flush opaque scene geometry before changing depth state. Smoke blends over it
-        # without writing depth, so it cannot hide the fire or other objects behind it.
         rl.rl_draw_render_batch_active()
         rl.rl_disable_depth_mask()
         rl.begin_blend_mode(rl.BLEND_ALPHA)
@@ -132,7 +130,6 @@ class FireSmokeSystem:
             rl.end_blend_mode()
             rl.rl_enable_depth_mask()
 
-        # Keep the hot flame and sparks crisp and visibly above the translucent smoke.
         for p in fire:
             self._draw_particle(p)
 
@@ -196,7 +193,7 @@ class FirefliesBoids3D:
             avg_v = (see @ self.vel) / np.maximum(cnt, 1)
             acc += 1.0 * np.where(has, self._steer_to(avg_v, self.vel), 0.0)
 
-        # Pengaruh angin lembut & menghindar dari api unggun panas
+        # Pengaruh angin & menghindar dari api unggun panas
         acc += np.array([wind_vec[0], 0.0, wind_vec[2]]) * 0.12
         away_fire = self.pos - np.asarray(fire_pos)
         d_fire = np.linalg.norm(away_fire, axis=1, keepdims=True)
