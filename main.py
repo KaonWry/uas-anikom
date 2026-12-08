@@ -1,463 +1,217 @@
-"""
-Kontrol: W angin, SPACE pause, R reset,
-          LEFT/RIGHT orbit kamera, UP/DOWN zoom, ESC exit.
-"""
 import math
-import random
+from pathlib import Path
 import pyray as rl
 
-WIDTH, HEIGHT = 1280, 800
-GROUND_Y = 0.0
-WHITE = rl.RAYWHITE
+from modules.modul_a_kamera import SplineCameraController
+from modules.modul_c_kain import ClothTowel
+from modules.modul_d_partikel_boids import FireSmokeSystem, FirefliesBoids3D
+
+WIDTH, HEIGHT = 1280, 720
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_DIR = BASE_DIR / "assets" / "models"
+
 
 def v3(x, y, z):
     return rl.Vector3(float(x), float(y), float(z))
 
 
-def add(a, b):
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+class SceneAssets:
+    """Memuat model 3D .glb jika tersedia, dengan fallback primitif agar selalu bisa dijalankan."""
+    def __init__(self):
+        self.models = {}
+        for name in ("tent", "hanger", "campfire", "pine_tree", "firefly"):
+            path = MODEL_DIR / f"{name}.glb"
+            self.models[name] = rl.load_model(str(path)) if path.exists() else None
 
+        self.cube_mesh = rl.load_model_from_mesh(rl.gen_mesh_cube(1.0, 1.0, 1.0))
+        self.cyl_mesh = rl.load_model_from_mesh(rl.gen_mesh_cylinder(1.0, 1.0, 10))
 
-def sub(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+    def unload(self):
+        for m in self.models.values():
+            if m is not None:
+                rl.unload_model(m)
+        rl.unload_model(self.cube_mesh)
+        rl.unload_model(self.cyl_mesh)
 
-
-def mul(a, s):
-    return (a[0] * s, a[1] * s, a[2] * s)
-
-
-def length(a):
-    return math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
-
-
-def normalized(a):
-    n = length(a)
-    return mul(a, 1.0 / n) if n > 1e-9 else (0.0, 0.0, 0.0)
-
-
-def cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0])
-
-
-# ---------- Cloth sim ----------
-class Towel:
-    """A rectangular towel represented by a grid of mass points and links."""
-    def __init__(self, columns=13, rows=15):
-        self.columns, self.rows = columns, rows
-        self.width, self.height = 1.25, 1.45
-        self.point_mass = 1.0 / (columns * rows)
-        self.origin = (2.0, 2.18, -1.7)
-        self.positions = []
-        self.previous = []
-        for row in range(rows):
-            for col in range(columns):
-                x = self.origin[0] - self.width / 2 + self.width * col / (columns - 1)
-                y = self.origin[1] - self.height * row / (rows - 1)
-                p = (x, y, self.origin[2])
-                self.positions.append(p)
-                self.previous.append(p)
-
-        self.pinned = {self.index(0, col) for col in range(columns)}
-        self.links = []
-        for row in range(rows):
-            for col in range(columns):
-                here = self.index(row, col)
-                for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1), (0, 2), (2, 0)):
-                    nr, nc = row + dr, col + dc
-                    if 0 <= nr < rows and 0 <= nc < columns:
-                        there = self.index(nr, nc)
-                        rest = length(sub(self.positions[there], self.positions[here]))
-                        self.links.append((here, there, rest))
-        self.triangles = []
-        for row in range(rows - 1):
-            for col in range(columns - 1):
-                a, b = self.index(row, col), self.index(row + 1, col)
-                c, d = self.index(row, col + 1), self.index(row + 1, col + 1)
-                self.triangles.extend(((a, b, c), (b, d, c)))
-
-    def index(self, row, col):
-        return row * self.columns + col
-
-    def step(self, dt, wind):
-        if dt <= 0.0:
-            return
-        old = self.positions[:]
-        accelerations = [(0.0, -9.81, 0.0) for _ in self.positions]
-
-        for ia, ib, ic in self.triangles:
-            a, b, c = self.positions[ia], self.positions[ib], self.positions[ic]
-            normal_raw = cross(sub(b, a), sub(c, a))
-            twice_area = length(normal_raw)
-            if twice_area < 1e-9:
+    def draw_environment(self):
+        # Tanah & rumput perkemahan
+        rl.draw_cube(v3(0.0, -0.20, 0.0), 18.0, 0.40, 18.0, rl.Color(61, 46, 37, 255))
+        rl.draw_plane(v3(0.0, 0.012, 0.0), rl.Vector2(18.0, 18.0), rl.Color(48, 84, 52, 255))
+        for i in range(48):
+            x = ((i * 37) % 169 - 84) / 10.0
+            z = ((i * 61) % 169 - 84) / 10.0
+            if (abs(x + 2.3) < 2.0 and abs(z + 1.65) < 1.8) or (abs(x) < 1.1 and abs(z - 0.8) < 1.0):
                 continue
-            normal = mul(normal_raw, 1.0 / twice_area)
-            area = twice_area * 0.5
-            avg_velocity = mul(add(add(sub(a, self.previous[ia]),
-                                       sub(b, self.previous[ib])),
-                                   sub(c, self.previous[ic])), 1.0 / (3.0 * dt))
-            relative = sub(wind, avg_velocity)
-            normal_speed = sum(relative[k] * normal[k] for k in range(3))
-            pressure = 12.0 * normal_speed * area / 3.0
-            tangent_velocity = sub(relative, mul(normal, normal_speed))
-            shear = mul(tangent_velocity, 3.75 * area / 3.0)
-            force = mul(add(mul(normal, pressure), shear), 1.0 / self.point_mass)
-            for index in (ia, ib, ic):
-                accelerations[index] = add(accelerations[index], force)
+            rl.draw_cylinder_ex(v3(x, 0.02, z), v3(x + 0.04, 0.13, z + 0.02),
+                                0.018, 0.004, 4, rl.Color(92, 128, 64, 255))
 
-        for i, position in enumerate(self.positions):
-            if i in self.pinned:
-                continue
-            velocity = mul(sub(position, self.previous[i]), 0.992)
-            self.positions[i] = add(add(position, velocity), mul(accelerations[i], dt * dt))
+        # Bulan & bintang
+        rl.draw_sphere(v3(5.0, 8.2, -6.5), 0.75, rl.Color(255, 235, 185, 255))
+        for i in range(28):
+            ang = i * 2.399
+            rl.draw_sphere(
+                v3(math.cos(ang) * (3.2 + (i % 5)), 6.2 + (i % 4) * 0.7, -7.2 - (i % 3)),
+                0.035 + (i % 3) * 0.008, rl.Color(255, 248, 220, 255)
+            )
 
-        for i, p in enumerate(self.positions):
-            if i not in self.pinned and p[1] < 0.08:
-                self.positions[i] = (p[0], 0.08, p[2])
+        # Pohon pinus sekeliling kemah
+        trees = [
+            (-6.2, -5.6, 1.25), (-5.8, 4.8, 1.10),
+            ( 5.9, -5.5, 1.30), ( 6.5, 4.2, 1.15),
+            (-7.0,  0.2, 1.00), ( 7.0, -1.0, 1.00),
+        ]
+        for x, z, sc in trees:
+            if self.models["pine_tree"] is not None:
+                rl.draw_model(self.models["pine_tree"], v3(x, 0.0, z), sc, rl.Color(210, 225, 245, 255))
+            else:
+                rl.draw_cylinder_ex(v3(x, 0.05, z), v3(x, 1.0 * sc, z), 0.13 * sc, 0.10 * sc, 8, rl.Color(104, 68, 43, 255))
+                for y, rad in ((0.95, 0.82), (1.55, 0.65), (2.05, 0.47)):
+                    rl.draw_cylinder_ex(v3(x, y * sc, z), v3(x, (y + 0.95) * sc, z), rad * sc, 0.0, 8, rl.Color(45, 102, 63, 255))
 
-        for _ in range(7):
-            for ia, ib, rest in self.links:
-                a, b = self.positions[ia], self.positions[ib]
-                delta = sub(b, a)
-                dist = length(delta)
-                if dist < 1e-9:
-                    continue
-                correction = mul(delta, (dist - rest) / dist)
-                pin_a, pin_b = ia in self.pinned, ib in self.pinned
-                if pin_a and pin_b:
-                    continue
-                if pin_a:
-                    self.positions[ib] = sub(b, correction)
-                elif pin_b:
-                    self.positions[ia] = add(a, correction)
-                else:
-                    half = mul(correction, 0.5)
-                    self.positions[ia] = add(a, half)
-                    self.positions[ib] = sub(b, half)
-
-        for i in self.pinned:
-            self.positions[i] = old[i]
-        self.previous = old
-
-    def draw(self):
-        for row in range(self.rows - 1):
-            for col in range(self.columns - 1):
-                a = self.positions[self.index(row, col)]
-                b = self.positions[self.index(row + 1, col)]
-                c = self.positions[self.index(row, col + 1)]
-                d = self.positions[self.index(row + 1, col + 1)]
-                color = (rl.Color(225, 190, 143, 255)
-                         if (row // 3 + col // 3) % 2 == 0
-                         else rl.Color(64, 116, 119, 255))
-                rl.draw_triangle_3d(v3(*a), v3(*b), v3(*c), color)
-                rl.draw_triangle_3d(v3(*b), v3(*d), v3(*c), color)
-                rl.draw_triangle_3d(v3(*c), v3(*b), v3(*a), color)
-                rl.draw_triangle_3d(v3(*c), v3(*d), v3(*b), color)
-
-
-# ---------- Particle dan smoke sim ----------
-class Particle:
-    __slots__ = ("age", "kind", "lifetime", "position", "size", "velocity")
-
-    def __init__(self, position, velocity, lifetime, size, kind):
-        self.position = position
-        self.velocity = velocity
-        self.age = 0.0
-        self.lifetime = lifetime
-        self.size = size
-        self.kind = kind
-
-
-def emit_fire(particles, dt, emission_state):
-    fire_rate, smoke_rate = 85.0, 13.0
-    emission_state["fire"] += fire_rate * dt
-    emission_state["smoke"] += smoke_rate * dt
-    while emission_state["fire"] >= 1.0:
-        emission_state["fire"] -= 1.0
-        particles.append(Particle(
-            (random.uniform(-0.18, 0.18), random.uniform(0.18, 0.42),
-             0.8 + random.uniform(-0.16, 0.16)),
-            (random.uniform(-0.35, 0.35), random.uniform(1.0, 2.0),
-             random.uniform(-0.35, 0.35)), random.uniform(0.45, 0.9),
-            random.uniform(0.09, 0.18), "fire"))
-    while emission_state["smoke"] >= 1.0:
-        emission_state["smoke"] -= 1.0
-        particles.append(Particle(
-            (random.uniform(-0.13, 0.13), 0.55, 0.8 + random.uniform(-0.12, 0.12)),
-            (random.uniform(-0.12, 0.12), random.uniform(0.35, 0.8),
-             random.uniform(-0.12, 0.12)), random.uniform(2.0, 3.4),
-            random.uniform(0.10, 0.18), "smoke"))
-
-
-def update_particles(particles, dt, wind):
-    alive = []
-    for p in particles:
-        p.age += dt
-        if p.age >= p.lifetime:
-            continue
-        buoyancy = 3.2 if p.kind == "fire" else 0.75
-        drag = 0.55 if p.kind == "fire" else 0.8
-        jitter = 0.8 if p.kind == "fire" else 0.22
-        ax = drag * (wind[0] - p.velocity[0]) + random.gauss(0.0, jitter)
-        ay = buoyancy - drag * p.velocity[1] + random.gauss(0.0, jitter)
-        az = drag * (wind[2] - p.velocity[2]) + random.gauss(0.0, jitter)
-        p.velocity = (p.velocity[0] + ax * dt,
-                      p.velocity[1] + ay * dt,
-                      p.velocity[2] + az * dt)
-        p.position = add(p.position, mul(p.velocity, dt))
-        alive.append(p)
-    particles[:] = alive
-
-
-def draw_particles(particles):
-    for p in particles:
-        t = p.age / p.lifetime
-        if p.kind == "fire":
-            color = (rl.Color(255, int(190 - 105 * t), 35, 235)
-                     if t < 0.55 else rl.Color(225, 67, 30, int(220 * (1 - t))))
-            radius = p.size * (1.0 - 0.55 * t)
+        # Tenda (-2.3, 0.0, -1.65)
+        if self.models["tent"] is not None:
+            rl.draw_model(self.models["tent"], v3(-2.3, 0.0, -1.65), 1.0, rl.Color(255, 232, 205, 255))
         else:
-            alpha = max(0, int(75 * (1.0 - t)))
-            color = rl.Color(155, 160, 169, alpha)
-            radius = p.size * (0.8 + 2.0 * t)
-        rl.draw_sphere(v3(*p.position), radius, color)
+            fabric, dark = rl.Color(202, 153, 99, 255), rl.Color(116, 75, 53, 255)
+            for x, ang in ((-2.95, 53.0), (-1.65, -53.0)):
+                rl.draw_model_ex(self.cube_mesh, v3(x, 1.02, -1.65), v3(0, 0, 1), ang, v3(1.72, 0.10, 2.6), fabric)
+            rl.draw_cylinder_ex(v3(-2.3, 1.95, -2.95), v3(-2.3, 1.95, -0.35), 0.045, 0.045, 8, rl.Color(116, 77, 48, 255))
+            for z in (-2.95, -0.35):
+                rl.draw_cube(v3(-2.3, 0.60, z), 0.78, 1.15, 0.035, dark)
 
+        # Tiang jemuran (2.0, 0.0, -1.7)
+        if self.models["hanger"] is not None:
+            rl.draw_model(self.models["hanger"], v3(2.0, 0.0, -1.7), 1.0, rl.Color(255, 230, 200, 255))
+        else:
+            wood = rl.Color(120, 78, 47, 255)
+            for x in (1.23, 2.77):
+                rl.draw_cylinder_ex(v3(x, 0.04, -1.7), v3(x, 2.30, -1.7), 0.055, 0.055, 8, wood)
+            rl.draw_cylinder_ex(v3(1.18, 2.22, -1.7), v3(2.82, 2.22, -1.7), 0.055, 0.055, 10, wood)
 
-emit_fire.carry = 0.0
-emit_fire.smoke_carry = 0.0
-
-
-# ---------- Kunang-kunang boids ----------
-class Fireflies:
-    def __init__(self, count=24):
-        self.positions = []
-        self.velocities = []
-        for _ in range(count):
-            self.positions.append((random.uniform(-4.0, 4.0), random.uniform(0.7, 2.8),
-                                   random.uniform(-3.5, 3.5)))
-            angle = random.uniform(0.0, math.tau)
-            self.velocities.append((math.cos(angle) * 0.55, random.uniform(-0.15, 0.15),
-                                    math.sin(angle) * 0.55))
-
-    def step(self, dt, wind):
-        old_positions = self.positions[:]
-        old_velocities = self.velocities[:]
-        radius, separation_radius = 1.35, 0.48
-        for i, position in enumerate(old_positions):
-            neighbors = []
-            separation = (0.0, 0.0, 0.0)
-            for j, other in enumerate(old_positions):
-                if i == j:
-                    continue
-                delta = sub(other, position)
-                distance = length(delta)
-                if 1e-6 < distance < radius:
-                    neighbors.append(j)
-                    if distance < separation_radius:
-                        separation = sub(separation, mul(delta, 1.0 / (distance * distance)))
-
-            acceleration = (0.0, 0.0, 0.0)
-            if neighbors:
-                center = tuple(sum(old_positions[j][axis] for j in neighbors) / len(neighbors)
-                               for axis in range(3))
-                average_velocity = tuple(sum(old_velocities[j][axis] for j in neighbors) / len(neighbors)
-                                         for axis in range(3))
-                acceleration = add(acceleration, mul(sub(center, position), 0.30))
-                acceleration = add(acceleration, mul(sub(average_velocity, old_velocities[i]), 0.75))
-                acceleration = add(acceleration, mul(separation, 0.035))
-
-            acceleration = add(acceleration, mul((wind[0], 0.0, wind[2]), 0.10))
-            for axis, bounds in ((0, (-5.0, 5.0)), (1, (0.45, 3.4)), (2, (-4.5, 4.5))):
-                if position[axis] < bounds[0] + 0.7:
-                    direction = [0.0, 0.0, 0.0]
-                    direction[axis] = 1.0
-                    acceleration = add(acceleration, mul(tuple(direction), 1.5))
-                elif position[axis] > bounds[1] - 0.7:
-                    direction = [0.0, 0.0, 0.0]
-                    direction[axis] = -1.0
-                    acceleration = add(acceleration, mul(tuple(direction), 1.5))
-
-            velocity = add(old_velocities[i], mul(acceleration, dt))
-            speed = length(velocity)
-            if speed > 1.2:
-                velocity = mul(velocity, 1.2 / speed)
-            elif speed < 0.35:
-                velocity = mul(normalized(velocity), 0.35)
-            self.velocities[i] = velocity
-            self.positions[i] = add(position, mul(velocity, dt))
-
-    def draw(self, time_value):
-        for i, p in enumerate(self.positions):
-            pulse = 0.5 + 0.5 * math.sin(time_value * 5.0 + i * 1.7)
-            rl.draw_sphere(v3(*p), 0.055 + pulse * 0.025, rl.Color(255, 231, 112, 255))
-            rl.draw_sphere(v3(*p), 0.10 + pulse * 0.035, rl.Color(255, 220, 90, 55))
-
-
-# ---------- Model 3D ----------
-def draw_tree(cube_model, x, z, scale=1.0):
-    rl.draw_cylinder_ex(v3(x, 0.05, z), v3(x, 1.0 * scale, z),
-                        0.13 * scale, 0.10 * scale, 8, rl.Color(104, 68, 43, 255))
-    for y, radius in ((0.95, 0.82), (1.55, 0.65), (2.05, 0.47)):
-        rl.draw_cylinder_ex(v3(x, y * scale, z), v3(x, (y + 0.95) * scale, z),
-                            radius * scale, 0.0, 8, rl.Color(45, 102, 63, 255))
-
-
-def draw_tent(cube_model):
-    fabric = rl.Color(202, 153, 99, 255)
-    dark_fabric = rl.Color(116, 75, 53, 255)
-    for x, angle in ((-2.95, 53.0), (-1.65, -53.0)):
-        rl.draw_model_ex(cube_model, v3(x, 1.02, -1.65), v3(0, 0, 1), angle,
-                         v3(1.72, 0.10, 2.6), fabric)
-    rl.draw_cylinder_ex(v3(-2.3, 1.95, -2.95), v3(-2.3, 1.95, -0.35),
-                        0.045, 0.045, 8, rl.Color(116, 77, 48, 255))
-    for z in (-2.95, -0.35):
-        for x in (-3.6, -1.0):
-            rl.draw_cylinder_ex(v3(x, 0.04, z), v3(-2.3, 1.96, z),
-                                0.035, 0.035, 7, rl.Color(130, 91, 56, 255))
-        rl.draw_cube(v3(-2.3, 0.60, z), 0.78, 1.15, 0.035, dark_fabric)
-    rl.draw_cube(v3(-2.3, 0.10, -1.65), 0.95, 0.16, 1.15,
-                 rl.Color(78, 112, 112, 255))
-
-
-def draw_hanger():
-    wood = rl.Color(120, 78, 47, 255)
-    for x in (1.23, 2.77):
-        rl.draw_cylinder_ex(v3(x, 0.04, -1.7), v3(x, 2.30, -1.7),
-                            0.055, 0.055, 8, wood)
-        rl.draw_cylinder_ex(v3(x - 0.35, 0.05, -1.7), v3(x + 0.35, 0.05, -1.7),
-                            0.045, 0.045, 8, wood)
-    rl.draw_cylinder_ex(v3(1.18, 2.22, -1.7), v3(2.82, 2.22, -1.7),
-                        0.055, 0.055, 10, wood)
-
-
-def draw_campfire():
-    firewood = rl.Color(102, 64, 39, 255)
-    for angle in (-38.0, 38.0):
-        rl.draw_model_ex(draw_campfire.cylinder_model, v3(0.0, 0.17, 0.8),
-                         v3(0, 0, 1), 90.0 + angle,
-                         v3(0.15, 0.95, 0.15), firewood)
-    for i in range(12):
-        angle = math.tau * i / 12
-        x, z = math.cos(angle) * 0.66, 0.8 + math.sin(angle) * 0.66
-        rl.draw_sphere(v3(x, 0.12, z), 0.15,
-                       rl.Color(112 + (i % 3) * 10, 116, 120, 255))
-
-
-def draw_scene_base():
-    rl.draw_cube(v3(0.0, -0.20, 0.0), 18.0, 0.40, 18.0,
-                 rl.Color(61, 46, 37, 255))
-    rl.draw_plane(v3(0.0, 0.012, 0.0), rl.Vector2(18.0, 18.0),
-                  rl.Color(54, 94, 58, 255))
-    for i in range(48):
-        x = ((i * 37) % 169 - 84) / 10.0
-        z = ((i * 61) % 169 - 84) / 10.0
-        if abs(x + 2.3) < 2.0 and abs(z + 1.65) < 1.8:
-            continue
-        if abs(x) < 1.1 and abs(z - 0.8) < 1.0:
-            continue
-        rl.draw_cylinder_ex(v3(x, 0.02, z), v3(x + 0.04, 0.13, z + 0.02),
-                            0.018, 0.004, 4, rl.Color(103, 139, 71, 255))
-
-
-def draw_night_sky():
-    rl.draw_sphere(v3(5.0, 8.0, -6.0), 0.75, rl.Color(255, 235, 185, 255))
-    for i in range(24):
-        angle = i * 2.399
-        x = math.cos(angle) * (3.0 + (i % 5))
-        y = 6.0 + (i % 4) * 0.75
-        z = -7.0 - (i % 3)
-        rl.draw_sphere(v3(x, y, z), 0.035 + (i % 3) * 0.008,
-                       rl.Color(255, 248, 220, 255))
-
-
-def reset_simulations():
-    emission_state = {"fire": 0.0, "smoke": 0.0}
-    return Towel(), [], Fireflies(), emission_state
+        # Api unggun (0.0, 0.0, 0.8)
+        if self.models["campfire"] is not None:
+            rl.draw_model(self.models["campfire"], v3(0.0, 0.0, 0.8), 1.0, rl.WHITE)
+        else:
+            for ang in (-38.0, 38.0):
+                rl.draw_model_ex(self.cyl_mesh, v3(0.0, 0.17, 0.8), v3(0, 0, 1), 90.0 + ang, v3(0.15, 0.95, 0.15), rl.Color(102, 64, 39, 255))
+            for i in range(12):
+                a = math.tau * i / 12
+                rl.draw_sphere(v3(math.cos(a) * 0.66, 0.12, 0.8 + math.sin(a) * 0.66), 0.15, rl.Color(115, 118, 122, 255))
 
 
 def main():
-    rl.init_window(WIDTH, HEIGHT, "Campsite Diorama - Animation Studies")
+    rl.init_window(WIDTH, HEIGHT, "Cozy Night Camp")
     rl.set_target_fps(60)
-    cube_model = rl.load_model_from_mesh(rl.gen_mesh_cube(1.0, 1.0, 1.0))
-    draw_campfire.cylinder_model = rl.load_model_from_mesh(rl.gen_mesh_cylinder(1.0, 1.0, 10))
-    towel, particles, fireflies, emission_state = reset_simulations()
-    wind_on, paused = True, False
-    elapsed, camera_angle, camera_distance = 0.72, 17.0, 7.0
-    camera_height = 5.2
+
+    assets = SceneAssets()
+    cam_ctrl = SplineCameraController(duration=18.0)
+    towel = ClothTowel(origin=(2.0, 2.18, -1.7))
+    fire_sys = FireSmokeSystem(fire_pos=(0.0, 0.25, 0.8))
+    fireflies = FirefliesBoids3D(count=28)
+
+    paused = False
+    show_help = False
+    elapsed = 0.0
+    glb_count = sum(1 for m in assets.models.values() if m is not None)
 
     try:
         while not rl.window_should_close():
-            frame_dt = min(rl.get_frame_time(), 1.0 / 30.0)
-            if rl.is_key_pressed(rl.KEY_W):
-                wind_on = not wind_on
+            dt = min(rl.get_frame_time(), 1.0 / 30.0)
+
+            # Kontrol global & per modul
             if rl.is_key_pressed(rl.KEY_SPACE):
                 paused = not paused
+            if rl.is_key_pressed(rl.KEY_H):
+                show_help = not show_help
             if rl.is_key_pressed(rl.KEY_R):
-                towel, particles, fireflies, emission_state = reset_simulations()
+                cam_ctrl.reset()
+                towel = ClothTowel(origin=(2.0, 2.18, -1.7))
+                fire_sys.reset()
+                fireflies.reset()
                 elapsed = 0.0
-            if rl.is_key_down(rl.KEY_LEFT):
-                camera_angle -= 0.8
-            if rl.is_key_down(rl.KEY_RIGHT):
-                camera_angle += 0.8
-            if rl.is_key_down(rl.KEY_UP):
-                camera_distance = max(5.0, camera_distance - 0.07)
-            if rl.is_key_down(rl.KEY_DOWN):
-                camera_distance = min(12.0, camera_distance + 0.07)
 
-            camera = rl.Camera3D(
-                v3(math.sin(math.radians(camera_angle)) * camera_distance,
-                   camera_height,
-                   math.cos(math.radians(camera_angle)) * camera_distance),
-                v3(0.0, 1.0, 0.0), v3(0.0, 1.0, 0.0), 45.0,
-                rl.CAMERA_PERSPECTIVE)
+            # Kontrol Modul A (Kamera Spline)
+            if rl.is_key_pressed(rl.KEY_C):
+                cam_ctrl.active = not cam_ctrl.active
+            if rl.is_key_pressed(rl.KEY_M):
+                cam_ctrl.use_arc_length = not cam_ctrl.use_arc_length
+            if rl.is_key_pressed(rl.KEY_E):
+                cam_ctrl.ease_mode = (cam_ctrl.ease_mode + 1) % 3
+            if rl.is_key_pressed(rl.KEY_V):
+                cam_ctrl.show_path = not cam_ctrl.show_path
+            if not cam_ctrl.active:
+                if rl.is_key_down(rl.KEY_LEFT): cam_ctrl.orbit_angle -= 1.0
+                if rl.is_key_down(rl.KEY_RIGHT): cam_ctrl.orbit_angle += 1.0
+                if rl.is_key_down(rl.KEY_UP): cam_ctrl.orbit_dist = max(4.5, cam_ctrl.orbit_dist - 0.08)
+                if rl.is_key_down(rl.KEY_DOWN): cam_ctrl.orbit_dist = min(13.0, cam_ctrl.orbit_dist + 0.08)
 
-            if not paused and frame_dt > 0.0:
-                elapsed += frame_dt
-                wind = ((0.9 + 0.7 * math.sin(elapsed * 0.8), 0.0,
-                         1.0 + 1.2 * math.sin(elapsed * 1.15)) if wind_on
-                        else (0.0, 0.0, 0.0))
-                substeps = 3
-                dt = frame_dt / substeps
-                for _ in range(substeps):
-                    towel.step(dt, wind)
-                emit_fire(particles, frame_dt, emission_state)
-                update_particles(particles, frame_dt, wind)
-                fireflies.step(frame_dt, wind)
+            # Kontrol Kain
+            if rl.is_key_pressed(rl.KEY_P):
+                towel.toggle_corner_pin()
+
+            # Kontrol Api/Angin & Boids
+            if rl.is_key_pressed(rl.KEY_W):
+                fire_sys.wind_enabled = not fire_sys.wind_enabled
+            if rl.is_key_pressed(rl.KEY_EQUAL) or rl.is_key_pressed(rl.KEY_KP_ADD):
+                fire_sys.intensity = min(2.0, fire_sys.intensity + 0.2)
+            if rl.is_key_pressed(rl.KEY_MINUS) or rl.is_key_pressed(rl.KEY_KP_SUBTRACT):
+                fire_sys.intensity = max(0.4, fire_sys.intensity - 0.2)
+            for key, idx in ((rl.KEY_ONE, 0), (rl.KEY_TWO, 1), (rl.KEY_THREE, 2)):
+                if rl.is_key_pressed(key):
+                    fireflies.rules_on[idx] = not fireflies.rules_on[idx]
+
+            # Update semua modul memakai dt yang sama
+            if not paused and dt > 0.0:
+                elapsed += dt
+                cam_ctrl.step(dt)
+                # Output angin Modul D diteruskan ke Modul C & Boids
+                wind = fire_sys.step(dt, elapsed)
+                # Posisi kamera Modul A diteruskan ke Modul C & D
+                towel.step(dt, wind, camera_pos=cam_ctrl.position, camera_vel=cam_ctrl.velocity)
+                fireflies.step(dt, wind, predator_pos=cam_ctrl.position if cam_ctrl.active else None)
+
+            camera = cam_ctrl.get_raylib_camera()
 
             rl.begin_drawing()
             rl.clear_background(rl.Color(13, 20, 39, 255))
             rl.begin_mode_3d(camera)
-            draw_scene_base()
-            for x, z, scale in ((-6.2, -5.6, 1.25), (-5.8, 4.8, 1.1),
-                                (5.9, -5.5, 1.3), (6.5, 4.2, 1.15),
-                                (-7.0, 0.2, 1.0), (7.0, -1.0, 1.0)):
-                draw_tree(cube_model, x, z, scale)
-            draw_tent(cube_model)
-            draw_hanger()
+            assets.draw_environment()
+            cam_ctrl.draw_debug_path()
             towel.draw()
-            draw_campfire()
-            draw_particles(particles)
-            fireflies.draw(elapsed)
-            draw_night_sky()
+            fire_sys.draw()
+            fireflies.draw(elapsed, firefly_model=assets.models["firefly"])
             rl.end_mode_3d()
 
-            rl.draw_rectangle(18, 16, 405, 128, rl.Color(8, 13, 27, 205))
-            rl.draw_text("CAMPSITE / PHYSICS DIORAMA", 32, 27, 23,
-                         rl.Color(255, 220, 165, 255))
-            rl.draw_text("Cloth: Verlet + distance constraints", 32, 62, 17, WHITE)
-            rl.draw_text(f"Fire / smoke particles: {len(particles)}", 32, 86, 17, WHITE)
-            rl.draw_text(f"Wind: {'ON' if wind_on else 'OFF'}   Fireflies: {len(fireflies.positions)}",
-                         32, 110, 17, WHITE)
-            rl.draw_text("W wind   SPACE pause   R reset   arrows orbit / zoom   ESC quit",
-                         24, HEIGHT - 32, 16, rl.Color(225, 230, 238, 255))
+            # Panel Pengukuran 
+            avg_stretch, _ = towel.measure_stretch()
+            ease_lbl = ("OFF", "Sinus", "Parabola")[cam_ctrl.ease_mode]
+            rl.draw_rectangle(14, 14, 470, 152, rl.Color(8, 13, 27, 205))
+            rl.draw_text(f"COZY NIGHT CAMP  |  Aset GLB: {glb_count}/5 aktif", 26, 22, 19, rl.Color(255, 220, 165, 255))
+            rl.draw_text(f"[Modul A] Cam: {'Spline' if cam_ctrl.active else 'Orbit'} | v={cam_ctrl.speed:.2f} m/s | Ease:{ease_lbl} ({cam_ctrl.last_ms:.2f}ms)",
+                         26, 50, 15, rl.SKYBLUE)
+            rl.draw_text(f"[Modul C] Regangan Kain: {avg_stretch:.2f}% | Angin:{'ON' if fire_sys.wind_enabled else 'OFF'} ({towel.last_ms:.2f}ms)",
+                         26, 74, 15, rl.RAYWHITE)
+            rl.draw_text(f"[Modul D] Partikel:{len(fire_sys.particles)} (Api {fire_sys.intensity:.1f}x) | Polarisasi Boids:{fireflies.polarization():.2f}",
+                         26, 98, 15, rl.Color(255, 235, 140, 255))
+            rl.draw_text("Tekan [H] untuk daftar lengkap kontrol   |   [SPACE] Jeda   [R] Reset",
+                         26, 128, 15, rl.LIGHTGRAY)
+
+            if show_help:
+                rl.draw_rectangle(14, 176, 520, 185, rl.Color(8, 13, 27, 225))
+                rl.draw_text("DAFTAR KONTROL INTERAKTIF:", 26, 186, 17, rl.GOLD)
+                rl.draw_text("- [C] Ganti Kamera Spline / Orbit Manual (Panah+Zoom)", 26, 212, 15, rl.RAYWHITE)
+                rl.draw_text("- [M] Mode Arc-Length / t Seragam  |  [E] Ease  |  [V] Jalur Spline", 26, 234, 15, rl.RAYWHITE)
+                rl.draw_text("- [P] Lepas/Pasang Sudut Kain Handuk (Modul C)", 26, 256, 15, rl.RAYWHITE)
+                rl.draw_text("- [W] Angin ON/OFF  |  [+/-] Intensitas Api & Angin (Modul D->C)", 26, 278, 15, rl.RAYWHITE)
+                rl.draw_text("- [1/2/3] Toggle Cohesion / Separation / Alignment Boids", 26, 300, 15, rl.RAYWHITE)
+                rl.draw_text("- [SPACE] Pause  |  [R] Reset Simulasi", 26, 322, 15, rl.RAYWHITE)
+
             if paused:
-                rl.draw_text("PAUSED", WIDTH - 145, 28, 22, rl.Color(255, 220, 165, 255))
-            rl.draw_fps(WIDTH - 90, HEIGHT - 34)
+                rl.draw_text("PAUSED", WIDTH - 140, 22, 24, rl.GOLD)
+            rl.draw_fps(WIDTH - 95, HEIGHT - 32)
             rl.end_drawing()
     finally:
-        rl.unload_model(draw_campfire.cylinder_model)
-        rl.unload_model(cube_model)
+        assets.unload()
         rl.close_window()
 
 

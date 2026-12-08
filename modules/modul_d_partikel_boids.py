@@ -1,0 +1,266 @@
+import math
+import random
+import time
+import numpy as np
+import pyray as rl
+
+
+class FireSmokeSystem:
+    """Sistem partikel api unggun dan asap yang menghasilkan vektor angin & konveksi."""
+    def __init__(self, fire_pos=(0.0, 0.25, 0.8)):
+        self.fire_pos = np.array(fire_pos, dtype=float)
+        self.particles = []
+        self.fire_carry = 0.0
+        self.smoke_carry = 0.0
+        self.intensity = 1.0          # Bisa diubah dengan +/-
+        self.wind_enabled = True
+        self.current_wind = np.zeros(3, dtype=float)
+        self.last_ms = 0.0
+
+    def reset(self):
+        self.particles.clear()
+        self.fire_carry = 0.0
+        self.smoke_carry = 0.0
+
+    def step(self, dt, elapsed):
+        t0 = time.perf_counter()
+        if self.wind_enabled:
+            # Hembusan angin + aliran dari intensitas api unggun
+            self.current_wind = np.array([
+                (0.85 + 0.65 * math.sin(elapsed * 0.85)) * self.intensity,
+                0.25 * self.intensity,
+                (1.10 + 1.15 * math.sin(elapsed * 1.20)) * self.intensity,
+            ], dtype=float)
+        else:
+            self.current_wind[:] = 0.0
+
+        if dt <= 0.0:
+            return self.current_wind
+
+        fire_rate = 85.0 * self.intensity
+        smoke_rate = 14.0 * self.intensity
+        self.fire_carry += fire_rate * dt
+        self.smoke_carry += smoke_rate * dt
+
+        fx, fy, fz = self.fire_pos
+        while self.fire_carry >= 1.0:
+            self.fire_carry -= 1.0
+            self.particles.append({
+                "pos": np.array([fx + random.uniform(-0.18, 0.18), fy + random.uniform(0.0, 0.18), fz + random.uniform(-0.18, 0.18)]),
+                "vel": np.array([random.uniform(-0.35, 0.35), random.uniform(1.0, 2.0) * math.sqrt(self.intensity), random.uniform(-0.35, 0.35)]),
+                "age": 0.0,
+                "life": random.uniform(0.45, 0.9),
+                "size": random.uniform(0.09, 0.17) * math.sqrt(self.intensity),
+                "kind": "fire",
+            })
+
+        while self.smoke_carry >= 1.0:
+            self.smoke_carry -= 1.0
+            self.particles.append({
+                "pos": np.array([fx + random.uniform(-0.13, 0.13), fy + 0.30, fz + random.uniform(-0.13, 0.13)]),
+                "vel": np.array([random.uniform(-0.12, 0.12), random.uniform(0.4, 0.85), random.uniform(-0.12, 0.12)]),
+                "age": 0.0,
+                "life": random.uniform(2.0, 3.4),
+                "size": random.uniform(0.10, 0.18),
+                "kind": "smoke",
+            })
+
+        alive = []
+        wx, wy, wz = self.current_wind
+        for p in self.particles:
+            p["age"] += dt
+            if p["age"] >= p["life"]:
+                continue
+            is_fire = p["kind"] == "fire"
+            buoyancy = 3.2 if is_fire else 0.75
+            drag = 0.55 if is_fire else 0.80
+            jitter = 0.80 if is_fire else 0.22
+
+            v = p["vel"]
+            ax = drag * (wx - v[0]) + random.gauss(0.0, jitter)
+            ay = buoyancy - drag * v[1] + random.gauss(0.0, jitter)
+            az = drag * (wz - v[2]) + random.gauss(0.0, jitter)
+            v[0] += ax * dt
+            v[1] += ay * dt
+            v[2] += az * dt
+            p["pos"] += v * dt
+            alive.append(p)
+
+        self.particles = alive
+        self.last_ms = (time.perf_counter() - t0) * 1000.0
+        return self.current_wind
+
+    def draw(self):
+        for p in self.particles:
+            t = p["age"] / p["life"]
+            pos = p["pos"]
+            v3 = rl.Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+            if p["kind"] == "fire":
+                col = (
+                    rl.Color(255, int(190 - 105 * t), 35, 235)
+                    if t < 0.55
+                    else rl.Color(225, 67, 30, int(220 * (1.0 - t)))
+                )
+                rad = p["size"] * (1.0 - 0.55 * t)
+            else:
+                alpha = max(0, int(75 * (1.0 - t)))
+                col = rl.Color(155, 160, 169, alpha)
+                rad = p["size"] * (0.8 + 2.0 * t)
+            rl.draw_sphere(v3, rad, col)
+
+
+class FirefliesBoids3D:
+    """Kawanan kunang-kunang 3D menggunakan operasi matriks NumPy."""
+    def __init__(self, count=28, seed=42):
+        self.rng = np.random.default_rng(seed)
+        self.count = count
+        self.radius = 1.45
+        self.sep_radius = 0.52
+        self.max_speed = 1.35
+        self.min_speed = 0.40
+        self.max_force = 2.80
+        self.rules_on = [True, True, True]  # [Cohesion, Separation, Alignment]
+        self.last_ms = 0.0
+        self.reset()
+
+    def reset(self):
+        self.pos = self.rng.uniform([-4.2, 0.7, -3.8], [4.2, 3.0, 3.8], size=(self.count, 3))
+        angles = self.rng.uniform(0.0, 2.0 * np.pi, self.count)
+        self.vel = np.stack([
+            np.cos(angles) * 0.6,
+            self.rng.uniform(-0.15, 0.15, self.count),
+            np.sin(angles) * 0.6,
+        ], axis=1)
+
+    def _limit(self, v, max_val):
+        n = np.linalg.norm(v, axis=-1, keepdims=True)
+        return np.where(n > max_val, v * (max_val / np.maximum(n, 1e-9)), v)
+
+    def _steer_to(self, desired, vel):
+        n = np.linalg.norm(desired, axis=-1, keepdims=True)
+        desired_u = desired / np.maximum(n, 1e-9) * self.max_speed
+        return np.where(n > 1e-9, self._limit(desired_u - vel, self.max_force), 0.0)
+
+    def step(self, dt, wind_vec, predator_pos=None, fire_pos=(0.0, 0.3, 0.8)):
+        if dt <= 0.0:
+            return
+        t0 = time.perf_counter()
+
+        # Jarak berpasangan seluruh boids sekaligus 
+        D = self.pos[None, :, :] - self.pos[:, None, :]
+        dist = np.linalg.norm(D, axis=-1)
+        see = (dist > 1e-6) & (dist < self.radius)
+        cnt = see.sum(axis=1, keepdims=True)
+        has = cnt > 0
+
+        acc = np.zeros_like(self.pos)
+        if self.rules_on[0]:  # 1. Cohesion
+            center = (see @ self.pos) / np.maximum(cnt, 1)
+            acc += 0.9 * np.where(has, self._steer_to(center - self.pos, self.vel), 0.0)
+        if self.rules_on[1]:  # 2. Separation
+            close = see & (dist < self.sep_radius)
+            push = -(D / np.maximum(dist, 1e-9)[..., None] ** 2 * close[..., None]).sum(axis=1)
+            acc += 1.6 * self._steer_to(push, self.vel)
+        if self.rules_on[2]:  # 3. Alignment
+            avg_v = (see @ self.vel) / np.maximum(cnt, 1)
+            acc += 1.0 * np.where(has, self._steer_to(avg_v, self.vel), 0.0)
+
+        # Pengaruh angin lembut & menghindar dari api unggun panas
+        acc += np.array([wind_vec[0], 0.0, wind_vec[2]]) * 0.12
+        away_fire = self.pos - np.asarray(fire_pos)
+        d_fire = np.linalg.norm(away_fire, axis=1, keepdims=True)
+        acc += np.where(d_fire < 1.3, self._steer_to(away_fire, self.vel) * 2.2, 0.0)
+
+        # Interaksi 2: menghindar saat kamera spline mendekat
+        if predator_pos is not None:
+            away_cam = self.pos - np.asarray(predator_pos)
+            d_cam = np.linalg.norm(away_cam, axis=1, keepdims=True)
+            acc += np.where(d_cam < 2.4, self._steer_to(away_cam, self.vel) * 3.0, 0.0)
+
+        # Batas kotak area kemah
+        low = np.array([-4.8, 0.55, -4.4])
+        high = np.array([4.8, 3.40, 4.4])
+        inward = (self.pos < low).astype(float) - (self.pos > high).astype(float)
+        acc += inward * 2.5
+
+        # Integrasi semi-implisit Euler
+        self.vel += acc * dt
+        sp = np.linalg.norm(self.vel, axis=1, keepdims=True)
+        self.vel = self.vel / np.maximum(sp, 1e-9) * np.clip(sp, self.min_speed, self.max_speed)
+        self.pos += self.vel * dt
+        self.last_ms = (time.perf_counter() - t0) * 1000.0
+
+    def polarization(self):
+        u = self.vel / np.maximum(np.linalg.norm(self.vel, axis=1, keepdims=True), 1e-9)
+        return float(np.linalg.norm(u.mean(axis=0)))
+
+    def draw(self, elapsed, firefly_model=None):
+        z_axis = np.array([0.0, 0.0, 1.0])
+        for i in range(self.count):
+            p = self.pos[i]
+            v = self.vel[i]
+            pulse = 0.5 + 0.5 * math.sin(elapsed * 5.5 + i * 1.7)
+            pos_v3 = rl.Vector3(float(p[0]), float(p[1]), float(p[2]))
+
+            if firefly_model is not None:
+                norm = float(np.linalg.norm(v))
+                if norm > 1e-6:
+                    u = v / norm
+                    axis = np.cross(z_axis, u)
+                    alen = float(np.linalg.norm(axis))
+                    axis = np.array([0.0, 1.0, 0.0]) if alen < 1e-6 else axis / alen
+                    deg = math.degrees(math.acos(float(np.clip(u[2], -1.0, 1.0))))
+                    rl.draw_model_ex(
+                        firefly_model, pos_v3,
+                        rl.Vector3(float(axis[0]), float(axis[1]), float(axis[2])),
+                        deg, rl.Vector3(1.1, 1.1, 1.1), rl.WHITE
+                    )
+                else:
+                    rl.draw_model(firefly_model, pos_v3, 1.1, rl.WHITE)
+            else:
+                rl.draw_sphere(pos_v3, 0.055 + pulse * 0.02, rl.Color(255, 231, 112, 255))
+
+            # cahaya kunang-kunang
+            rl.draw_sphere(pos_v3, 0.11 + pulse * 0.04, rl.Color(255, 225, 95, 50))
+
+
+# Pengujian Modul D 
+if __name__ == "__main__":
+    rl.init_window(1280, 720, "Modul D Mandiri - Partikel Api & Boids 3D")
+    rl.set_target_fps(60)
+    fire_sys = FireSmokeSystem(fire_pos=(0.0, 0.25, 0.0))
+    boids = FirefliesBoids3D(count=35)
+    cam = rl.Camera3D(rl.Vector3(0.0, 3.0, 7.0), rl.Vector3(0.0, 1.2, 0.0), rl.Vector3(0.0, 1.0, 0.0), 45.0, rl.CAMERA_PERSPECTIVE)
+    elapsed = 0.0
+
+    while not rl.window_should_close():
+        dt = min(rl.get_frame_time(), 1.0 / 30.0)
+        elapsed += dt
+        for key, idx in ((rl.KEY_ONE, 0), (rl.KEY_TWO, 1), (rl.KEY_THREE, 2)):
+            if rl.is_key_pressed(key):
+                boids.rules_on[idx] = not boids.rules_on[idx]
+        if rl.is_key_pressed(rl.KEY_EQUAL) or rl.is_key_pressed(rl.KEY_KP_ADD):
+            fire_sys.intensity = min(2.0, fire_sys.intensity + 0.2)
+        if rl.is_key_pressed(rl.KEY_MINUS) or rl.is_key_pressed(rl.KEY_KP_SUBTRACT):
+            fire_sys.intensity = max(0.4, fire_sys.intensity - 0.2)
+
+        wind = fire_sys.step(dt, elapsed)
+        boids.step(dt, wind, fire_pos=(0.0, 0.25, 0.0))
+
+        rl.begin_drawing()
+        rl.clear_background(rl.Color(13, 20, 39, 255))
+        rl.begin_mode_3d(cam)
+        rl.draw_grid(12, 1.0)
+        fire_sys.draw()
+        boids.draw(elapsed)
+        rl.end_mode_3d()
+
+        rl.draw_text("MODUL D: PARTIKEL API/ASAP & BOIDS KUNANG-KUNANG 3D", 20, 20, 22, rl.GOLD)
+        rl.draw_text(f"Partikel: {len(fire_sys.particles)} (Intensitas: {fire_sys.intensity:.1f}x) | "
+                     f"Boids: {boids.count} | Polarisasi: {boids.polarization():.2f}", 20, 50, 18, rl.RAYWHITE)
+        rl.draw_text(f"Step Partikel: {fire_sys.last_ms:.2f} ms | Step Boids: {boids.last_ms:.2f} ms", 20, 76, 18, rl.SKYBLUE)
+        rl.draw_text("Kontrol: [1/2/3] Cohesion/Sep/Align  [+/-] Intensitas Api", 20, 685, 16, rl.LIGHTGRAY)
+        rl.draw_fps(1180, 20)
+        rl.end_drawing()
+
+    rl.close_window()
