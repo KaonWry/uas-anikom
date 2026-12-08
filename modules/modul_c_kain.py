@@ -5,7 +5,7 @@ import pyray as rl
 
 
 class ClothTowel:
-    def __init__(self, columns=11, rows=13, origin=(2.0, 2.18, -1.7)):
+    def __init__(self, columns=9, rows=11, origin=(2.0, 2.18, -1.7)):
         self.columns = columns
         self.rows = rows
         self.width = 1.25
@@ -87,7 +87,7 @@ class ClothTowel:
             vel = (self.pos - self.prev) / sub_dt
             acc = np.tile(np.array([0.0, -9.81, 0.0]), (self.n_particles, 1))
 
-            # Gaya aerodinamis dari angin 
+            # Gaya aerodinamis dari angin
             p0 = self.pos[self.tris[:, 0]]
             p1 = self.pos[self.tris[:, 1]]
             p2 = self.pos[self.tris[:, 2]]
@@ -167,7 +167,7 @@ class ClothTowel:
                 rl.draw_triangle_3d(vc, vd, vb, col)
 
 
-# Pengujian  Modul C 
+# Pengujian  Modul C
 if __name__ == "__main__":
     rl.init_window(1280, 720, "Modul C Mandiri - Simulasi Kain Verlet")
     rl.set_target_fps(60)
