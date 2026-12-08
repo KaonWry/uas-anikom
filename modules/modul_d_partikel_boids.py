@@ -174,6 +174,9 @@ class FirefliesBoids3D:
             return
         t0 = time.perf_counter()
 
+        # no-fly zone
+        no_fly_zone = 2
+
         # Jarak berpasangan seluruh boids sekaligus
         D = self.pos[None, :, :] - self.pos[:, None, :]
         dist = np.linalg.norm(D, axis=-1)
@@ -197,7 +200,7 @@ class FirefliesBoids3D:
         acc += np.array([wind_vec[0], 0.0, wind_vec[2]]) * 0.12
         away_fire = self.pos - np.asarray(fire_pos)
         d_fire = np.linalg.norm(away_fire, axis=1, keepdims=True)
-        acc += np.where(d_fire < 1.3, self._steer_to(away_fire, self.vel) * 2.2, 0.0)
+        acc += np.where(d_fire < no_fly_zone, self._steer_to(away_fire, self.vel) * 2.2, 0.0)
 
         # Interaksi 2: menghindar saat kamera spline mendekat
         if predator_pos is not None:
