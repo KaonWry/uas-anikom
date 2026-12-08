@@ -82,7 +82,7 @@ class SceneAssets:
 
 def main():
     rl.init_window(WIDTH, HEIGHT, "Cozy Night Camp")
-    # rl.set_target_fps(60)
+    rl.set_target_fps(60)
     font = rl.load_font_ex(str(FONT_DIR), 32, None, 0)
 
     assets = SceneAssets()
