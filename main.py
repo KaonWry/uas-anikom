@@ -9,10 +9,17 @@ from modules.modul_d_partikel_boids import FireSmokeSystem, FirefliesBoids3D
 WIDTH, HEIGHT = 1280, 720
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_DIR = BASE_DIR / "assets" / "models"
+FONT_DIR = BASE_DIR / "assets" / "font" / "font.ttf"
 
 
 def v3(x, y, z):
     return rl.Vector3(float(x), float(y), float(z))
+
+
+def draw_ui_text(font, text, x, y, size, color):
+    rl.draw_text_ex(
+        font, text, rl.Vector2(float(x), float(y)), float(size), 1.0, color
+    )
 
 
 class SceneAssets:
@@ -75,7 +82,8 @@ class SceneAssets:
 
 def main():
     rl.init_window(WIDTH, HEIGHT, "Cozy Night Camp")
-    rl.set_target_fps(60)
+    # rl.set_target_fps(60)
+    font = rl.load_font_ex(str(FONT_DIR), 32, None, 0)
 
     assets = SceneAssets()
     cam_ctrl = SplineCameraController(duration=18.0)
@@ -160,32 +168,33 @@ def main():
             avg_stretch, _ = towel.measure_stretch()
             ease_lbl = ("OFF", "Sinus", "Parabola")[cam_ctrl.ease_mode]
             rl.draw_rectangle(14, 14, 530, 152, rl.Color(8, 13, 27, 205))
-            rl.draw_text(f"COZY NIGHT CAMP  |  Aset GLB: {glb_count}/5 aktif", 26, 22, 19, rl.Color(255, 220, 165, 255))
-            rl.draw_text(f"[Modul A] Cam: {'Spline' if cam_ctrl.active else 'Orbit'} | v={cam_ctrl.speed:.2f} m/s | Ease:{ease_lbl} ({cam_ctrl.last_ms:.2f}ms)",
-                         26, 50, 15, rl.SKYBLUE)
-            rl.draw_text(f"[Modul C] Regangan Kain: {avg_stretch:.2f}% | Angin:{'ON' if fire_sys.wind_enabled else 'OFF'} ({towel.last_ms:.2f}ms)",
-                         26, 74, 15, rl.RAYWHITE)
-            rl.draw_text(f"[Modul D] Partikel:{len(fire_sys.particles)} (Api {fire_sys.intensity:.1f}x) | Polarisasi Boids:{fireflies.polarization():.2f}",
-                         26, 98, 15, rl.Color(255, 235, 140, 255))
-            rl.draw_text("Tekan [H] untuk daftar lengkap kontrol   |   [SPACE] Jeda   [R] Reset",
-                         26, 128, 15, rl.LIGHTGRAY)
+            draw_ui_text(font, f"COZY NIGHT CAMP  |  Aset GLB: {glb_count}/5 aktif", 26, 22, 24, rl.Color(255, 220, 165, 255))
+            draw_ui_text(font, f"[Modul A] Cam: {'Spline' if cam_ctrl.active else 'Orbit'} | v={cam_ctrl.speed:.2f} m/s | Ease:{ease_lbl} ({cam_ctrl.last_ms:.2f}ms)",
+                         26, 50, 16, rl.SKYBLUE)
+            draw_ui_text(font, f"[Modul C] Regangan Kain: {avg_stretch:.2f}% | Angin:{'ON' if fire_sys.wind_enabled else 'OFF'} ({towel.last_ms:.2f}ms)",
+                         26, 74, 16, rl.RAYWHITE)
+            draw_ui_text(font, f"[Modul D] Partikel:{len(fire_sys.particles)} (Api {fire_sys.intensity:.1f}x) | Polarisasi Boids:{fireflies.polarization():.2f}",
+                         26, 98, 16, rl.Color(255, 235, 140, 255))
+            draw_ui_text(font, "Tekan [H] untuk daftar lengkap kontrol   |   [SPACE] Jeda   [R] Reset",
+                         26, 128, 16, rl.LIGHTGRAY)
 
             if show_help:
-                rl.draw_rectangle(14, 176, 520, 185, rl.Color(8, 13, 27, 225))
-                rl.draw_text("DAFTAR KONTROL INTERAKTIF:", 26, 186, 17, rl.GOLD)
-                rl.draw_text("- [C] Ganti Kamera Spline / Orbit Manual (Panah+Zoom)", 26, 212, 15, rl.RAYWHITE)
-                rl.draw_text("- [M] Mode Arc-Length / t Seragam  |  [E] Ease  |  [V] Jalur Spline", 26, 234, 15, rl.RAYWHITE)
-                rl.draw_text("- [P] Lepas/Pasang Sudut Kain Handuk (Modul C)", 26, 256, 15, rl.RAYWHITE)
-                rl.draw_text("- [W] Angin ON/OFF  |  [+/-] Intensitas Api & Angin (Modul D->C)", 26, 278, 15, rl.RAYWHITE)
-                rl.draw_text("- [1/2/3] Toggle Cohesion / Separation / Alignment Boids", 26, 300, 15, rl.RAYWHITE)
-                rl.draw_text("- [SPACE] Pause  |  [R] Reset Simulasi", 26, 322, 15, rl.RAYWHITE)
+                rl.draw_rectangle(14, 176, 480, 185, rl.Color(8, 13, 27, 225))
+                draw_ui_text(font, "DAFTAR KONTROL INTERAKTIF:", 26, 186, 17, rl.GOLD)
+                draw_ui_text(font, "- [C] Ganti Kamera Spline / Orbit Manual (Panah+Zoom)", 26, 212, 15, rl.RAYWHITE)
+                draw_ui_text(font, "- [M] Mode Arc-Length / t Seragam  |  [E] Ease  |  [V] Jalur Spline", 26, 234, 15, rl.RAYWHITE)
+                draw_ui_text(font, "- [P] Lepas/Pasang Sudut Kain Handuk (Modul C)", 26, 256, 15, rl.RAYWHITE)
+                draw_ui_text(font, "- [W] Angin ON/OFF  |  [+/-] Intensitas Api & Angin (Modul D->C)", 26, 278, 15, rl.RAYWHITE)
+                draw_ui_text(font, "- [1/2/3] Toggle Cohesion / Separation / Alignment Boids", 26, 300, 15, rl.RAYWHITE)
+                draw_ui_text(font, "- [SPACE] Pause  |  [R] Reset Simulasi", 26, 322, 15, rl.RAYWHITE)
 
             if paused:
-                rl.draw_text("PAUSED", WIDTH - 140, 22, 24, rl.GOLD)
-            rl.draw_fps(WIDTH - 95, HEIGHT - 32)
+                draw_ui_text(font, "PAUSED", WIDTH - 140, 22, 24, rl.GOLD)
+            draw_ui_text(font, f"FPS: {rl.get_fps()}", WIDTH - 105, HEIGHT - 32, 18, rl.RAYWHITE)
             rl.end_drawing()
     finally:
         assets.unload()
+        rl.unload_font(font)
         rl.close_window()
 
 
