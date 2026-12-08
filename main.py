@@ -161,7 +161,11 @@ def main():
             cam_ctrl.draw_debug_path()
             towel.draw()
             fire_sys.draw(camera.position)
-            fireflies.draw(elapsed, firefly_model=assets.models["firefly"])
+            fireflies.draw(
+                elapsed,
+                firefly_model=assets.models["firefly"],
+                wing_model=assets.cube_mesh,
+            )
             rl.end_mode_3d()
 
             # Panel Pengukuran

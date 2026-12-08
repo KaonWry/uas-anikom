@@ -6,6 +6,52 @@ import numpy as np
 import pyray as rl
 
 
+def _rotation_matrix_to_axis_angle(matrix):
+    trace = float(np.trace(matrix))
+    if trace > 0.0:
+        scale = math.sqrt(trace + 1.0) * 2.0
+        quat = np.array([
+            0.25 * scale,
+            (matrix[2, 1] - matrix[1, 2]) / scale,
+            (matrix[0, 2] - matrix[2, 0]) / scale,
+            (matrix[1, 0] - matrix[0, 1]) / scale,
+        ])
+    elif matrix[0, 0] > matrix[1, 1] and matrix[0, 0] > matrix[2, 2]:
+        scale = math.sqrt(max(1.0 + matrix[0, 0] - matrix[1, 1] - matrix[2, 2], 0.0)) * 2.0
+        quat = np.array([
+            (matrix[2, 1] - matrix[1, 2]) / max(scale, 1e-9),
+            0.25 * scale,
+            (matrix[0, 1] + matrix[1, 0]) / max(scale, 1e-9),
+            (matrix[0, 2] + matrix[2, 0]) / max(scale, 1e-9),
+        ])
+    elif matrix[1, 1] > matrix[2, 2]:
+        scale = math.sqrt(max(1.0 + matrix[1, 1] - matrix[0, 0] - matrix[2, 2], 0.0)) * 2.0
+        quat = np.array([
+            (matrix[0, 2] - matrix[2, 0]) / max(scale, 1e-9),
+            (matrix[0, 1] + matrix[1, 0]) / max(scale, 1e-9),
+            0.25 * scale,
+            (matrix[1, 2] + matrix[2, 1]) / max(scale, 1e-9),
+        ])
+    else:
+        scale = math.sqrt(max(1.0 + matrix[2, 2] - matrix[0, 0] - matrix[1, 1], 0.0)) * 2.0
+        quat = np.array([
+            (matrix[1, 0] - matrix[0, 1]) / max(scale, 1e-9),
+            (matrix[0, 2] + matrix[2, 0]) / max(scale, 1e-9),
+            (matrix[1, 2] + matrix[2, 1]) / max(scale, 1e-9),
+            0.25 * scale,
+        ])
+
+    quat /= max(float(np.linalg.norm(quat)), 1e-9)
+    if quat[0] < 0.0:
+        quat = -quat
+    sin_half = float(np.linalg.norm(quat[1:]))
+    if sin_half < 1e-8:
+        return np.array([0.0, 1.0, 0.0]), 0.0
+    axis = quat[1:] / sin_half
+    angle = math.degrees(2.0 * math.atan2(sin_half, float(quat[0])))
+    return axis, angle
+
+
 class FireSmokeSystem:
     """Sistem partikel api unggun dan asap yang menghasilkan vektor angin & konveksi."""
     def __init__(self, fire_pos=(0.0, 0.25, 0.8)):
@@ -119,8 +165,6 @@ class FireSmokeSystem:
             )
             smoke.sort(key=lambda p: float(np.sum((p["pos"] - camera) ** 2)), reverse=True)
 
-        # Flush opaque scene geometry before changing depth state. Smoke blends over it
-        # without writing depth, so it cannot hide the fire or other objects behind it.
         rl.rl_draw_render_batch_active()
         rl.rl_disable_depth_mask()
         rl.begin_blend_mode(rl.BLEND_ALPHA)
@@ -149,6 +193,14 @@ class FirefliesBoids3D:
         self.max_force = 2.80
         self.rules_on = [True, True, True]  # [Cohesion, Separation, Alignment]
         self.last_ms = 0.0
+
+        # Wing geometry is defined in firefly-local coordinates: (side, up, forward).
+        self.wing_local_offset = np.array([0.055, 0.018, 0.0], dtype=float)
+        self.wing_local_scale = np.array([0.14, 0.018, 0.045], dtype=float)
+        self.wing_mount_angle_deg = 8.0
+        self.wing_flap_amplitude_deg = 34.0
+        self.wing_flap_frequency = 19.0
+        self.wing_phase_offset = 1.7
         self.reset()
 
     def reset(self):
@@ -225,31 +277,63 @@ class FirefliesBoids3D:
         u = self.vel / np.maximum(np.linalg.norm(self.vel, axis=1, keepdims=True), 1e-9)
         return float(np.linalg.norm(u.mean(axis=0)))
 
-    def draw(self, elapsed, firefly_model=None):
+    @staticmethod
+    def _rotate_local_vector(vector, axis, angle):
+        cosine, sine = math.cos(angle), math.sin(angle)
+        return (vector * cosine + np.cross(axis, vector) * sine
+                + axis * np.dot(axis, vector) * (1.0 - cosine))
+
+    def _draw_wings(self, position, forward, body_axis, body_angle, elapsed, index, wing_model):
+        local_right = self._rotate_local_vector(np.array([1.0, 0.0, 0.0]), body_axis, body_angle)
+        local_up = self._rotate_local_vector(np.array([0.0, 1.0, 0.0]), body_axis, body_angle)
+        flap = math.radians(self.wing_flap_amplitude_deg) * math.sin(
+            elapsed * self.wing_flap_frequency + index * self.wing_phase_offset
+        )
+        wing_angle = math.radians(self.wing_mount_angle_deg) + flap
+        cosine, sine = math.cos(wing_angle), math.sin(wing_angle)
+
+        for side in (-1.0, 1.0):
+            wing_x = side * local_right * cosine + local_up * sine
+            wing_y = np.cross(forward, wing_x)
+            rotation = np.column_stack((wing_x, wing_y, forward))
+            axis, degrees = _rotation_matrix_to_axis_angle(rotation)
+            offset = self.wing_local_offset
+            center = (position + side * offset[0] * local_right
+                      + offset[1] * local_up + offset[2] * forward)
+            rl.draw_model_ex(
+                wing_model,
+                rl.Vector3(float(center[0]), float(center[1]), float(center[2])),
+                rl.Vector3(float(axis[0]), float(axis[1]), float(axis[2])),
+                degrees,
+                rl.Vector3(*[float(value) for value in self.wing_local_scale]),
+                rl.Color(190, 215, 240, 255),
+            )
+
+    def draw(self, elapsed, firefly_model=None, wing_model=None):
         z_axis = np.array([0.0, 0.0, 1.0])
         for i in range(self.count):
             p = self.pos[i]
             v = self.vel[i]
             pulse = 0.5 + 0.5 * math.sin(elapsed * 5.5 + i * 1.7)
+            speed = float(np.linalg.norm(v))
+            forward = v / speed if speed > 1e-6 else z_axis.copy()
+            axis = np.cross(z_axis, forward)
+            axis_length = float(np.linalg.norm(axis))
+            axis = np.array([0.0, 1.0, 0.0]) if axis_length < 1e-6 else axis / axis_length
+            body_angle = math.acos(float(np.clip(forward[2], -1.0, 1.0)))
             pos_v3 = rl.Vector3(float(p[0]), float(p[1]), float(p[2]))
 
             if firefly_model is not None:
-                norm = float(np.linalg.norm(v))
-                if norm > 1e-6:
-                    u = v / norm
-                    axis = np.cross(z_axis, u)
-                    alen = float(np.linalg.norm(axis))
-                    axis = np.array([0.0, 1.0, 0.0]) if alen < 1e-6 else axis / alen
-                    deg = math.degrees(math.acos(float(np.clip(u[2], -1.0, 1.0))))
-                    rl.draw_model_ex(
-                        firefly_model, pos_v3,
-                        rl.Vector3(float(axis[0]), float(axis[1]), float(axis[2])),
-                        deg, rl.Vector3(1.1, 1.1, 1.1), rl.WHITE
-                    )
-                else:
-                    rl.draw_model(firefly_model, pos_v3, 1.1, rl.WHITE)
+                rl.draw_model_ex(
+                    firefly_model, pos_v3,
+                    rl.Vector3(float(axis[0]), float(axis[1]), float(axis[2])),
+                    math.degrees(body_angle), rl.Vector3(1.1, 1.1, 1.1), rl.WHITE
+                )
             else:
                 rl.draw_sphere_ex(pos_v3, 0.055 + pulse * 0.02, 4, 6, rl.Color(255, 231, 112, 255))
+
+            if wing_model is not None:
+                self._draw_wings(p, forward, axis, body_angle, elapsed, i, wing_model)
 
             # cahaya kunang-kunang
             rl.draw_sphere_ex(pos_v3, 0.11 + pulse * 0.04, 4, 6, rl.Color(255, 225, 95, 50))
@@ -261,6 +345,7 @@ if __name__ == "__main__":
     rl.set_target_fps(60)
     fire_sys = FireSmokeSystem(fire_pos=(0.0, 0.25, 0.0))
     boids = FirefliesBoids3D(count=35)
+    wing_model = rl.load_model_from_mesh(rl.gen_mesh_cube(1.0, 1.0, 1.0))
     cam = rl.Camera3D(rl.Vector3(0.0, 3.0, 7.0), rl.Vector3(0.0, 1.2, 0.0), rl.Vector3(0.0, 1.0, 0.0), 45.0, rl.CAMERA_PERSPECTIVE)
     elapsed = 0.0
 
@@ -283,7 +368,7 @@ if __name__ == "__main__":
         rl.begin_mode_3d(cam)
         rl.draw_grid(12, 1.0)
         fire_sys.draw()
-        boids.draw(elapsed)
+        boids.draw(elapsed, wing_model=wing_model)
         rl.end_mode_3d()
 
         rl.draw_text("MODUL D: PARTIKEL API/ASAP & BOIDS KUNANG-KUNANG 3D", 20, 20, 22, rl.GOLD)
@@ -294,4 +379,5 @@ if __name__ == "__main__":
         rl.draw_fps(1180, 20)
         rl.end_drawing()
 
+    rl.unload_model(wing_model)
     rl.close_window()
