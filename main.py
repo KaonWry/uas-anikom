@@ -99,6 +99,15 @@ class SceneAssets:
                 rl.draw_sphere(v3(math.cos(a) * 0.66, 0.12, 0.8 + math.sin(a) * 0.66), 0.15, rl.Color(115, 118, 122, 255))
 
 
+def cloth_strain(towel):
+    """Regangan rata-rata dan maksimum pada constraint; NumPy dipakai untuk reduksi."""
+    positions = np.asarray(towel.positions, dtype=np.float64)
+    links = towel.link_indices
+    strain = (np.linalg.norm(positions[links[:, 0]] - positions[links[:, 1]], axis=1)
+              / towel.link_rest_lengths - 1.0)
+    return float(np.mean(np.abs(strain))), float(np.max(np.abs(strain)))
+
+
 def main():
     rl.init_window(WIDTH, HEIGHT, "Cozy Night Camp")
     rl.set_target_fps(60)
