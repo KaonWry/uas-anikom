@@ -23,6 +23,7 @@ class SceneAssets:
             path = MODEL_DIR / f"{name}.glb"
             self.models[name] = rl.load_model(str(path)) if path.exists() else None
 
+        # Primitifr
         self.cube_mesh = rl.load_model_from_mesh(rl.gen_mesh_cube(1.0, 1.0, 1.0))
         self.cyl_mesh = rl.load_model_from_mesh(rl.gen_mesh_cylinder(1.0, 1.0, 10))
 
@@ -99,17 +100,8 @@ class SceneAssets:
                 rl.draw_sphere(v3(math.cos(a) * 0.66, 0.12, 0.8 + math.sin(a) * 0.66), 0.15, rl.Color(115, 118, 122, 255))
 
 
-def cloth_strain(towel):
-    """Regangan rata-rata dan maksimum pada constraint; NumPy dipakai untuk reduksi."""
-    positions = np.asarray(towel.positions, dtype=np.float64)
-    links = towel.link_indices
-    strain = (np.linalg.norm(positions[links[:, 0]] - positions[links[:, 1]], axis=1)
-              / towel.link_rest_lengths - 1.0)
-    return float(np.mean(np.abs(strain))), float(np.max(np.abs(strain)))
-
-
 def main():
-    rl.init_window(WIDTH, HEIGHT, "Cozy Night Camp")
+    rl.init_window(WIDTH, HEIGHT, "Cozy Night Camp - Diorama Interaktif (Modul A, C, D)")
     rl.set_target_fps(60)
 
     assets = SceneAssets()
@@ -139,7 +131,7 @@ def main():
                 fireflies.reset()
                 elapsed = 0.0
 
-            # Kontrol Modul A (Kamera Spline)
+            # Kontrol Kamera Spline
             if rl.is_key_pressed(rl.KEY_C):
                 cam_ctrl.active = not cam_ctrl.active
             if rl.is_key_pressed(rl.KEY_M):
@@ -175,7 +167,7 @@ def main():
                 cam_ctrl.step(dt)
                 # Output angin Modul D diteruskan ke Modul C & Boids
                 wind = fire_sys.step(dt, elapsed)
-                # Posisi kamera Modul A diteruskan ke Modul C & D
+                # Posisi kamera Modul A diteruskan ke Modul C & D 
                 towel.step(dt, wind, camera_pos=cam_ctrl.position, camera_vel=cam_ctrl.velocity)
                 fireflies.step(dt, wind, predator_pos=cam_ctrl.position if cam_ctrl.active else None)
 
@@ -191,7 +183,7 @@ def main():
             fireflies.draw(elapsed, firefly_model=assets.models["firefly"])
             rl.end_mode_3d()
 
-            # Panel Pengukuran 
+            # Panel Pengukuran
             avg_stretch, _ = towel.measure_stretch()
             ease_lbl = ("OFF", "Sinus", "Parabola")[cam_ctrl.ease_mode]
             rl.draw_rectangle(14, 14, 470, 152, rl.Color(8, 13, 27, 205))
