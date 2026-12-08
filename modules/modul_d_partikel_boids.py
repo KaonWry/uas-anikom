@@ -1,6 +1,7 @@
 import math
 import random
 import time
+
 import numpy as np
 import pyray as rl
 
@@ -66,7 +67,7 @@ class FireSmokeSystem:
             })
 
         alive = []
-        wx, wy, wz = self.current_wind
+        wx, _, wz = self.current_wind
         for p in self.particles:
             p["age"] += dt
             if p["age"] >= p["life"]:
@@ -90,23 +91,53 @@ class FireSmokeSystem:
         self.last_ms = (time.perf_counter() - t0) * 1000.0
         return self.current_wind
 
-    def draw(self):
-        for p in self.particles:
-            t = p["age"] / p["life"]
-            pos = p["pos"]
-            v3 = rl.Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
-            if p["kind"] == "fire":
-                col = (
-                    rl.Color(255, int(190 - 105 * t), 35, 235)
-                    if t < 0.55
-                    else rl.Color(225, 67, 30, int(220 * (1.0 - t)))
-                )
-                rad = p["size"] * (1.0 - 0.55 * t)
-            else:
-                alpha = max(0, int(75 * (1.0 - t)))
-                col = rl.Color(155, 160, 169, alpha)
-                rad = p["size"] * (0.8 + 2.0 * t)
-            rl.draw_sphere(v3, rad, col)
+    @staticmethod
+    def _draw_particle(p):
+        t = p["age"] / p["life"]
+        pos = p["pos"]
+        center = rl.Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+        if p["kind"] == "fire":
+            color = (
+                rl.Color(255, int(190 - 105 * t), 35, 235)
+                if t < 0.55
+                else rl.Color(225, 67, 30, int(220 * (1.0 - t)))
+            )
+            radius = p["size"] * (1.0 - 0.55 * t)
+        else:
+            alpha = max(0, int(52 * (1.0 - t)))
+            color = rl.Color(155, 160, 169, alpha)
+            radius = p["size"] * (0.8 + 2.0 * t)
+        rl.draw_sphere_ex(center, radius, 5, 7, color)
+
+    def draw(self, camera_position=None):
+        smoke = [p for p in self.particles if p["kind"] == "smoke"]
+        fire = [p for p in self.particles if p["kind"] == "fire"]
+
+        if camera_position is not None:
+            camera = np.array(
+                [camera_position.x, camera_position.y, camera_position.z], dtype=float
+            )
+            smoke.sort(key=lambda p: float(np.sum((p["pos"] - camera) ** 2)), reverse=True)
+
+        # Flush opaque scene geometry before changing depth state. Smoke blends over it
+        # without writing depth, so it cannot hide the fire or other objects behind it.
+        rl.rl_draw_render_batch_active()
+        rl.rl_disable_depth_mask()
+        rl.begin_blend_mode(rl.BLEND_ALPHA)
+        try:
+            for p in smoke:
+                self._draw_particle(p)
+        finally:
+            # Flush smoke before restoring depth writes; otherwise pyray may batch it
+            # and render it later with the opaque pass's depth state.
+            rl.rl_draw_render_batch_active()
+            rl.end_blend_mode()
+            rl.rl_draw_render_batch_active()
+            rl.rl_enable_depth_mask()
+
+        # Keep the hot flame and sparks crisp and visibly above the translucent smoke.
+        for p in fire:
+            self._draw_particle(p)
 
 
 class FirefliesBoids3D:
@@ -146,7 +177,7 @@ class FirefliesBoids3D:
             return
         t0 = time.perf_counter()
 
-        # Jarak berpasangan seluruh boids sekaligus 
+        # Jarak berpasangan seluruh boids sekaligus
         D = self.pos[None, :, :] - self.pos[:, None, :]
         dist = np.linalg.norm(D, axis=-1)
         see = (dist > 1e-6) & (dist < self.radius)
@@ -224,7 +255,7 @@ class FirefliesBoids3D:
             rl.draw_sphere(pos_v3, 0.11 + pulse * 0.04, rl.Color(255, 225, 95, 50))
 
 
-# Pengujian Modul D 
+# Pengujian Modul D
 if __name__ == "__main__":
     rl.init_window(1280, 720, "Modul D Mandiri - Partikel Api & Boids 3D")
     rl.set_target_fps(60)

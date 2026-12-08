@@ -179,7 +179,7 @@ def main():
             assets.draw_environment()
             cam_ctrl.draw_debug_path()
             towel.draw()
-            fire_sys.draw()
+            fire_sys.draw(camera.position)
             fireflies.draw(elapsed, firefly_model=assets.models["firefly"])
             rl.end_mode_3d()
 
