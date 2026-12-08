@@ -107,7 +107,7 @@ class FireSmokeSystem:
             alpha = max(0, int(52 * (1.0 - t)))
             color = rl.Color(155, 160, 169, alpha)
             radius = p["size"] * (0.8 + 2.0 * t)
-        rl.draw_sphere_ex(center, radius, 5, 7, color)
+        rl.draw_sphere_ex(center, radius, 4, 6, color)
 
     def draw(self, camera_position=None):
         smoke = [p for p in self.particles if p["kind"] == "smoke"]
@@ -128,11 +128,8 @@ class FireSmokeSystem:
             for p in smoke:
                 self._draw_particle(p)
         finally:
-            # Flush smoke before restoring depth writes; otherwise pyray may batch it
-            # and render it later with the opaque pass's depth state.
             rl.rl_draw_render_batch_active()
             rl.end_blend_mode()
-            rl.rl_draw_render_batch_active()
             rl.rl_enable_depth_mask()
 
         # Keep the hot flame and sparks crisp and visibly above the translucent smoke.
@@ -249,10 +246,10 @@ class FirefliesBoids3D:
                 else:
                     rl.draw_model(firefly_model, pos_v3, 1.1, rl.WHITE)
             else:
-                rl.draw_sphere(pos_v3, 0.055 + pulse * 0.02, rl.Color(255, 231, 112, 255))
+                rl.draw_sphere_ex(pos_v3, 0.055 + pulse * 0.02, 4, 6, rl.Color(255, 231, 112, 255))
 
             # cahaya kunang-kunang
-            rl.draw_sphere(pos_v3, 0.11 + pulse * 0.04, rl.Color(255, 225, 95, 50))
+            rl.draw_sphere_ex(pos_v3, 0.11 + pulse * 0.04, 4, 6, rl.Color(255, 225, 95, 50))
 
 
 # Pengujian Modul D

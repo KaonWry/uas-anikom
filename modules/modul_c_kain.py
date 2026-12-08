@@ -1,10 +1,11 @@
 import time
+
 import numpy as np
 import pyray as rl
 
 
 class ClothTowel:
-    def __init__(self, columns=15, rows=17, origin=(2.0, 2.18, -1.7)):
+    def __init__(self, columns=11, rows=13, origin=(2.0, 2.18, -1.7)):
         self.columns = columns
         self.rows = rows
         self.width = 1.25
@@ -51,6 +52,10 @@ class ClothTowel:
         self.kind = np.array(kind)
         self.group = np.array(group, dtype=int)
         self.rest = np.linalg.norm(self.pos[self.sj] - self.pos[self.si], axis=1)
+        self.link_groups = []
+        for g in range(12):
+            mask = self.group == g
+            self.link_groups.append((self.si[mask], self.sj[mask], self.rest[mask]))
 
         tris = []
         for r in range(rows - 1):
@@ -71,7 +76,7 @@ class ClothTowel:
         self.corner_released = not self.corner_released
         self.pinned[top_right] = not self.corner_released
 
-    def step(self, dt, wind_vec, camera_pos=None, camera_vel=None, substeps=4, iters=8):
+    def step(self, dt, wind_vec, camera_pos=None, camera_vel=None, substeps=3, iters=6):
         if dt <= 0.0:
             return
         t0 = time.perf_counter()
@@ -118,9 +123,7 @@ class ClothTowel:
             # Relaksasi constraint jarak (Jakobsen)
             w = (~self.pinned).astype(float)
             for _ in range(iters):
-                for g in range(12):
-                    mask = self.group == g
-                    i, j, r_len = self.si[mask], self.sj[mask], self.rest[mask]
+                for i, j, r_len in self.link_groups:
                     d = self.pos[j] - self.pos[i]
                     L = np.linalg.norm(d, axis=1)
                     ws = np.maximum(w[i] + w[j], 1e-9)

@@ -16,7 +16,7 @@ def v3(x, y, z):
 
 
 class SceneAssets:
-    """Memuat model 3D .glb jika tersedia, dengan fallback primitif agar selalu bisa dijalankan."""
+    # """Memuat model 3D .glb jika tersedia, dengan fallback primitif agar selalu bisa dijalankan."""
     def __init__(self):
         self.models = {}
         for name in ("tent", "hanger", "campfire", "pine_tree", "firefly"):
@@ -38,7 +38,7 @@ class SceneAssets:
         # Tanah & rumput perkemahan
         rl.draw_cube(v3(0.0, -0.20, 0.0), 18.0, 0.40, 18.0, rl.Color(61, 46, 37, 255))
         rl.draw_plane(v3(0.0, 0.012, 0.0), rl.Vector2(18.0, 18.0), rl.Color(48, 84, 52, 255))
-        for i in range(48):
+        for i in range(24):
             x = ((i * 37) % 169 - 84) / 10.0
             z = ((i * 61) % 169 - 84) / 10.0
             if (abs(x + 2.3) < 2.0 and abs(z + 1.65) < 1.8) or (abs(x) < 1.1 and abs(z - 0.8) < 1.0):
@@ -47,12 +47,12 @@ class SceneAssets:
                                 0.018, 0.004, 4, rl.Color(92, 128, 64, 255))
 
         # Bulan & bintang
-        rl.draw_sphere(v3(5.0, 8.2, -6.5), 0.75, rl.Color(255, 235, 185, 255))
-        for i in range(28):
+        rl.draw_sphere_ex(v3(5.0, 8.2, -6.5), 0.75, 8, 12, rl.Color(255, 235, 185, 255))
+        for i in range(16):
             ang = i * 2.399
-            rl.draw_sphere(
+            rl.draw_sphere_ex(
                 v3(math.cos(ang) * (3.2 + (i % 5)), 6.2 + (i % 4) * 0.7, -7.2 - (i % 3)),
-                0.035 + (i % 3) * 0.008, rl.Color(255, 248, 220, 255)
+                0.035 + (i % 3) * 0.008, 3, 4, rl.Color(255, 248, 220, 255)
             )
 
         # Pohon pinus sekeliling kemah
@@ -108,7 +108,7 @@ def main():
     cam_ctrl = SplineCameraController(duration=18.0)
     towel = ClothTowel(origin=(2.0, 2.18, -1.7))
     fire_sys = FireSmokeSystem(fire_pos=(0.0, 0.25, 0.8))
-    fireflies = FirefliesBoids3D(count=28)
+    fireflies = FirefliesBoids3D(count=20)
 
     paused = False
     show_help = False
@@ -167,7 +167,7 @@ def main():
                 cam_ctrl.step(dt)
                 # Output angin Modul D diteruskan ke Modul C & Boids
                 wind = fire_sys.step(dt, elapsed)
-                # Posisi kamera Modul A diteruskan ke Modul C & D 
+                # Posisi kamera Modul A diteruskan ke Modul C & D
                 towel.step(dt, wind, camera_pos=cam_ctrl.position, camera_vel=cam_ctrl.velocity)
                 fireflies.step(dt, wind, predator_pos=cam_ctrl.position if cam_ctrl.active else None)
 
@@ -186,7 +186,7 @@ def main():
             # Panel Pengukuran
             avg_stretch, _ = towel.measure_stretch()
             ease_lbl = ("OFF", "Sinus", "Parabola")[cam_ctrl.ease_mode]
-            rl.draw_rectangle(14, 14, 470, 152, rl.Color(8, 13, 27, 205))
+            rl.draw_rectangle(14, 14, 530, 152, rl.Color(8, 13, 27, 205))
             rl.draw_text(f"COZY NIGHT CAMP  |  Aset GLB: {glb_count}/5 aktif", 26, 22, 19, rl.Color(255, 220, 165, 255))
             rl.draw_text(f"[Modul A] Cam: {'Spline' if cam_ctrl.active else 'Orbit'} | v={cam_ctrl.speed:.2f} m/s | Ease:{ease_lbl} ({cam_ctrl.last_ms:.2f}ms)",
                          26, 50, 15, rl.SKYBLUE)
