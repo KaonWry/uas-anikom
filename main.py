@@ -101,7 +101,7 @@ class SceneAssets:
 
 
 def main():
-    rl.init_window(WIDTH, HEIGHT, "Cozy Night Camp - Diorama Interaktif (Modul A, C, D)")
+    rl.init_window(WIDTH, HEIGHT, "Cozy Night Camp")
     rl.set_target_fps(60)
 
     assets = SceneAssets()
